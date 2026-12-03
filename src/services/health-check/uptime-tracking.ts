@@ -77,34 +77,25 @@ export type UptimeCheckResult = 'applied' | 'missing' | 'skipped';
 // state, so the write is a compare-and-set on lastUptimeCheck: when a
 // concurrent check (job, request or sync) wrote first, re-read and recompute
 // instead of overwriting its interval.
-// `loadedAt`: the row's updatedAt when the caller loaded it. A row that
+// `probed`: the metadata the probe used (type, URLs). A row whose metadata
 // changed since then (a registry sync wrote new metadata) is skipped: the
 // probe checked the old metadata, so its status and spec are stale.
+// (updatedAt cannot tell: the health job also bumps it to rotate its queue.)
 async function applyUptimeCheck(
   db: UptimeClient,
   entry: EntryKey,
   status: $Enums.Status,
   checkedAt: Date,
   extraData: Prisma.RegistryEntryUpdateManyMutationInput = {},
-  loadedAt?: Date
+  probed?: Prisma.RegistryEntryWhereInput
 ): Promise<UptimeCheckResult> {
   for (let attempt = 0; attempt < MAX_UPTIME_WRITE_ATTEMPTS; attempt++) {
     const previous = await db.registryEntry.findFirst({
-      where: entry,
-      select: {
-        status: true,
-        lastUptimeCheck: true,
-        uptimeEwma: true,
-        updatedAt: true,
-      },
+      where: { ...entry, ...probed },
+      select: { status: true, lastUptimeCheck: true, uptimeEwma: true },
     });
-    if (previous == null) return 'missing';
-    if (
-      loadedAt != null &&
-      previous.updatedAt.getTime() !== loadedAt.getTime()
-    ) {
-      return 'skipped';
-    }
+    // With `probed`, no row means the metadata changed (or the row is gone).
+    if (previous == null) return probed != null ? 'skipped' : 'missing';
     // Burned agents stay Deregistered: a still-live endpoint must not revive
     // them, also when the burn lands while the probe runs.
     if (previous.status === $Enums.Status.Deregistered) return 'skipped';
@@ -115,7 +106,7 @@ async function applyUptimeCheck(
         ...entry,
         lastUptimeCheck: previous.lastUptimeCheck,
         status: { not: $Enums.Status.Deregistered },
-        ...(loadedAt != null ? { updatedAt: loadedAt } : {}),
+        ...probed,
       },
       data: {
         status,

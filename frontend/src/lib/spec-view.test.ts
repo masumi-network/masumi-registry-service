@@ -154,6 +154,15 @@ describe('readX402 discovery JSON', () => {
     assert.deepEqual(resource?.inputSchema, schema);
   });
 
+  it('keeps a flat Bazaar schema whole when a field named output is an object', () => {
+    const schema = {
+      properties: { prompt: { type: 'string' }, output: { type: 'object' } },
+    };
+    const spec = { items: [{ resource: 'https://a/r', extensions: { bazaar: { schema } } }] };
+    const [resource] = readX402(spec, 'X402Discovery')?.resources ?? [];
+    assert.deepEqual(resource?.inputSchema, schema);
+  });
+
   it('takes the method from another target when the shown one has none', () => {
     const spec = { items: [{ resource: 'https://agent.example/v1', path: 'POST /v1' }] };
     const [resource] = readX402(spec, 'X402Discovery')?.resources ?? [];

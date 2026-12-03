@@ -362,6 +362,19 @@ describe('spec-validation', () => {
       });
     });
 
+    it('reads a resources entry with a path as discovery', async () => {
+      mockFetchOnce({
+        body: JSON.stringify({
+          resources: [
+            { resource: 'https://agent.example/v1', path: 'POST /v1' },
+          ],
+        }),
+      });
+      await expect(
+        validateX402Manifest('https://agent.example/.well-known/x402')
+      ).resolves.toMatchObject({ outcome: 'valid', format: 'X402Discovery' });
+    });
+
     it('accepts a lowercase method that matches the method in the path', async () => {
       mockFetchOnce({
         body: JSON.stringify({ items: [{ path: 'POST /x', method: 'post' }] }),

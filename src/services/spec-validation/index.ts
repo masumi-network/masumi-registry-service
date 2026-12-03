@@ -244,7 +244,9 @@ function hasDiscoveryMarkers(doc: unknown): boolean {
       typeof entry === 'string' ||
       (entry != null &&
         typeof entry === 'object' &&
-        ('accepts' in entry || 'extensions' in entry || 'method' in entry))
+        ['accepts', 'extensions', 'method', 'url', 'path'].some(
+          (key) => key in entry
+        ))
   );
 }
 

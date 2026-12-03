@@ -120,7 +120,10 @@ export async function syncWeb3CardanoV2RegistryEntry(params: {
     status,
     // New metadata: drop the old snapshot unless the card check just cached
     // a new one.
-    ...specCachePatch({ ...SPEC_CACHE_RESET, ...cardCheck }),
+    ...specCachePatch({
+      spec: cardCheck?.spec ?? SPEC_CACHE_RESET.spec,
+      specFormat: cardCheck?.specFormat ?? SPEC_CACHE_RESET.specFormat,
+    }),
     name: metadataStringConvert(metadata.name)!,
     description: metadataStringConvert(metadata.description),
     type: entryType,

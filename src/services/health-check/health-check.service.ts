@@ -203,6 +203,27 @@ function effectiveRecheckDate(
   );
 }
 
+// The metadata a probe checked. The probe result is written only while the
+// row still has it, so a registry sync that lands mid-probe wins.
+function probedMetadata(entry: {
+  type: $Enums.RegistryEntryType;
+  apiBaseUrl: string | null;
+  openApiSpecUrl: string | null;
+  x402ResourcesUrl: string | null;
+  A2A: { agentCardUrl: string } | null;
+}): Prisma.RegistryEntryWhereInput {
+  return {
+    type: entry.type,
+    apiBaseUrl: entry.apiBaseUrl,
+    openApiSpecUrl: entry.openApiSpecUrl,
+    x402ResourcesUrl: entry.x402ResourcesUrl,
+    A2A:
+      entry.A2A == null
+        ? { is: null }
+        : { is: { agentCardUrl: entry.A2A.agentCardUrl } },
+  };
+}
+
 async function checkVerifyAndUpdateRegistryEntries({
   registryEntries,
   minHealthCheckDate,
@@ -379,7 +400,7 @@ async function checkVerifyAndUpdateRegistryEntries({
       $Enums.Status.Offline,
       checkedAt,
       {},
-      entry.updatedAt
+      probedMetadata(entry)
     );
     if (result === 'applied') {
       recorded.push({ id: entry.id, status: $Enums.Status.Offline });
@@ -402,7 +423,7 @@ async function checkVerifyAndUpdateRegistryEntries({
         s.status,
         checkedAt,
         specCachePatch(s), // caches a just-validated spec snapshot
-        entriesById.get(s.id)!.updatedAt
+        probedMetadata(entriesById.get(s.id)!)
       );
       if (result === 'applied') recorded.push({ id: s.id, status: s.status });
       // Return the stored row either way: when this write was skipped it holds

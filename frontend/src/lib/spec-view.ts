@@ -358,16 +358,18 @@ function discoverySchemas(
   const bazaar = extensions && isObject(extensions.bazaar) ? extensions.bazaar : undefined;
   const schema = bazaar && isObject(bazaar.schema) ? bazaar.schema : undefined;
   const parts = schema && isObject(schema.properties) ? schema.properties : undefined;
-  // An envelope part is an object schema. A plain field that happens to be named
-  // input or output (a string, say) means the schema is flat: show it whole.
-  // A boolean part (output: false) is an envelope part too, but only when the
-  // schema has no other fields: { prompt, output: false } is a flat schema.
+  // An envelope part is an object schema, or a boolean (output: false). A plain
+  // field that happens to be named input or output (a string, say) means the
+  // schema is flat: show it whole. With other fields next to them
+  // ({ prompt, output: {...} }), only an object input part makes an envelope.
+  const isObjectPart = (value: unknown) =>
+    isObject(value) && (value.type === 'object' || isObject(value.properties));
+  const isPart = (value: unknown) => typeof value === 'boolean' || isObjectPart(value);
   const onlyParts =
     parts != null && Object.keys(parts).every((key) => key === 'input' || key === 'output');
-  const isPart = (value: unknown) =>
-    (typeof value === 'boolean' && onlyParts) ||
-    (isObject(value) && (value.type === 'object' || isObject(value.properties)));
-  const envelope = parts != null && (isPart(parts.input) || isPart(parts.output));
+  const envelope =
+    parts != null &&
+    (onlyParts ? isPart(parts.input) || isPart(parts.output) : isObjectPart(parts.input));
   const input = envelope && isObject(parts.input) ? parts.input : undefined;
   const output = envelope && isObject(parts.output) ? parts.output : undefined;
   const direct = (value: unknown) => (isObject(value) ? value : undefined);

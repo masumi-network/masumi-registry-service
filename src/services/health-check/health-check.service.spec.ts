@@ -787,6 +787,9 @@ describe('checkVerifyAndUpdateRegistryEntries uptime tracking', () => {
           lastUptimeCheck,
           uptimeEwma: 1,
           apiBaseUrl: 'https://agent.example.com',
+          openApiSpecUrl: null,
+          x402ResourcesUrl: null,
+          A2A: null,
           type: 'Standard',
           assetIdentifier: 'asset-1',
           RegistrySource: { policyId: 'policy-id' },
@@ -802,11 +805,17 @@ describe('checkVerifyAndUpdateRegistryEntries uptime tracking', () => {
     };
     // Offline held for one half-life: 1 decays to ~0.5.
     expect(write.data.uptimeEwma).toBeCloseTo(0.5, 3);
-    // Compare-and-set on the state the value was computed from.
+    // Compare-and-set on the state the value was computed from, and on the
+    // metadata the probe checked.
     expect(write.where).toEqual({
       id: 'entry-1',
       lastUptimeCheck,
       status: { not: $Enums.Status.Deregistered },
+      type: 'Standard',
+      apiBaseUrl: 'https://agent.example.com',
+      openApiSpecUrl: null,
+      x402ResourcesUrl: null,
+      A2A: { is: null },
     });
     expect(createEventsSpy).toHaveBeenCalledWith({
       data: [
@@ -826,21 +835,17 @@ describe('checkVerifyAndUpdateRegistryEntries uptime tracking', () => {
         Promise.resolve({ type: 'masumi-agent', agentIdentifier: 'asset-1' }),
     });
     const lastUptimeCheck = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    const loadedAt = new Date(Date.now() - 60 * 1000);
     jest
       .spyOn(prisma.registryEntry, 'findUnique')
       .mockResolvedValue({ id: 'entry-1', status: 'Online' } as never);
-    // The sync wrote new metadata after the entry was loaded.
-    jest.spyOn(prisma.registryEntry, 'findFirst').mockResolvedValue({
-      status: $Enums.Status.Offline,
-      lastUptimeCheck,
-      uptimeEwma: 1,
-      updatedAt: new Date(),
-    } as never);
+    // The sync wrote new metadata: no row matches the probed metadata.
+    const findFirstSpy = jest
+      .spyOn(prisma.registryEntry, 'findFirst')
+      .mockResolvedValue(null);
     const updateManySpy = jest
       .spyOn(prisma.registryEntry, 'updateMany')
       .mockResolvedValue({ count: 1 });
-    jest
+    const createEventsSpy = jest
       .spyOn(prisma.healthCheckEvent, 'createMany')
       .mockResolvedValue({ count: 0 });
 
@@ -850,9 +855,11 @@ describe('checkVerifyAndUpdateRegistryEntries uptime tracking', () => {
           id: 'entry-1',
           status: $Enums.Status.Offline,
           lastUptimeCheck,
-          updatedAt: loadedAt,
           uptimeEwma: 1,
           apiBaseUrl: 'https://agent.example.com',
+          openApiSpecUrl: null,
+          x402ResourcesUrl: null,
+          A2A: null,
           type: 'Standard',
           assetIdentifier: 'asset-1',
           RegistrySource: { policyId: 'policy-id' },
@@ -862,7 +869,17 @@ describe('checkVerifyAndUpdateRegistryEntries uptime tracking', () => {
       trigger: 'Job',
     });
 
+    expect(findFirstSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: 'entry-1',
+          type: 'Standard',
+          apiBaseUrl: 'https://agent.example.com',
+        }),
+      })
+    );
     expect(updateManySpy).not.toHaveBeenCalled();
+    expect(createEventsSpy).not.toHaveBeenCalled();
   });
 
   it('still returns checked entries when recording events fails', async () => {

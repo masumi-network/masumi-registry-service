@@ -102,6 +102,7 @@ describe('syncWeb3CardanoV2RegistryEntry', () => {
     (checkSpecEntry as jest.Mock).mockResolvedValue({
       status: $Enums.Status.Online,
       spec,
+      specFormat: $Enums.SpecFormat.A2AAgentCard,
     });
     expect(await syncWeb3CardanoV2RegistryEntry(params)).toBe(true);
     expect(prisma.registryEntry.upsert).toHaveBeenCalledWith(
@@ -109,11 +110,13 @@ describe('syncWeb3CardanoV2RegistryEntry', () => {
         create: expect.objectContaining({
           spec,
           specValidatedAt: expect.any(Date),
+          specFormat: $Enums.SpecFormat.A2AAgentCard,
           status: $Enums.Status.Online,
         }),
         update: expect.objectContaining({
           spec,
           specValidatedAt: expect.any(Date),
+          specFormat: $Enums.SpecFormat.A2AAgentCard,
           status: $Enums.Status.Online,
         }),
       })
