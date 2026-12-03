@@ -83,6 +83,26 @@ describe('readX402', () => {
   });
 });
 
+describe('readX402 discovery JSON', () => {
+  it('reads URL, path and object entries only when the format is X402Discovery', () => {
+    const spec = {
+      version: 1,
+      endpoints: ['/forecast/btc', { url: 'https://a/r', method: 'POST' }, { method: 'GET' }],
+    };
+    const view = readX402(spec, 'X402Discovery');
+    assert.deepEqual(
+      view?.resources.map((r) => [r.resource, r.method]),
+      [
+        ['/forecast/btc', undefined],
+        ['https://a/r', 'POST'],
+      ],
+    );
+    assert.equal(view?.x402Version, 1);
+    // The same JSON is not a Masumi manifest, so without the format it is unreadable.
+    assert.equal(readX402(spec), null);
+  });
+});
+
 describe('readAgentCard', () => {
   it('needs a name and ignores non-string protocol versions', () => {
     assert.equal(readAgentCard({}), null);

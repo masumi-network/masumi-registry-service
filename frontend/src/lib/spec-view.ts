@@ -326,6 +326,7 @@ export function readOpenApi(spec: unknown): OpenApiView | null {
 
 interface X402Resource {
   resource: string;
+  method?: string;
   type?: string;
   description?: string;
   mimeType?: string;
@@ -338,9 +339,52 @@ export interface X402View {
   resources: X402Resource[];
 }
 
-/** Null when the manifest is not the shape the registry validated (docs/x402-agent-manifest.md). */
-export function readX402(spec: unknown): X402View | null {
-  if (!isObject(spec) || !Array.isArray(spec.resources)) return null;
+const DISCOVERY_LIST_KEYS = ['resources', 'endpoints', 'items'] as const;
+
+/** The JSON Schema an x402 Bazaar entry carries at extensions.bazaar.schema. */
+function bazaarSchema(raw: JsonObject): JsonObject | undefined {
+  const extensions = isObject(raw.extensions) ? raw.extensions : undefined;
+  const bazaar = extensions && isObject(extensions.bazaar) ? extensions.bazaar : undefined;
+  return bazaar && isObject(bazaar.schema) ? bazaar.schema : undefined;
+}
+
+/**
+ * Plain x402 discovery JSON (/.well-known/x402 or the x402 Bazaar shape): a list under
+ * resources, endpoints or items, where each entry is a URL or path string, or an object
+ * that names it by resource, url or path.
+ */
+function readX402Discovery(spec: JsonObject): X402View | null {
+  const key = DISCOVERY_LIST_KEYS.find((name) => Array.isArray(spec[name]));
+  const list = key ? (spec[key] as unknown[]) : [];
+  const resources = list.flatMap((raw): X402Resource[] => {
+    if (typeof raw === 'string') return raw ? [{ resource: raw }] : [];
+    if (!isObject(raw)) return [];
+    const resource = text(raw.resource) ?? text(raw.url) ?? text(raw.path);
+    if (!resource) return [];
+    return [
+      {
+        resource,
+        method: text(raw.method),
+        type: text(raw.type),
+        description: text(raw.description),
+        mimeType: text(raw.mimeType),
+        inputSchema: bazaarSchema(raw),
+      },
+    ];
+  });
+  if (resources.length === 0) return null;
+  const version = spec.x402Version ?? spec.version;
+  return { x402Version: typeof version === 'number' ? version : undefined, resources };
+}
+
+/**
+ * Null when the spec is neither shape the registry validates: a Masumi x402 manifest, or
+ * (when `format` is X402Discovery) a plain x402 discovery JSON.
+ */
+export function readX402(spec: unknown, format?: string | null): X402View | null {
+  if (!isObject(spec)) return null;
+  if (format === 'X402Discovery') return readX402Discovery(spec);
+  if (!Array.isArray(spec.resources)) return null;
   const resources = spec.resources.flatMap((raw) => {
     const resource = isObject(raw) ? text(raw.resource) : undefined;
     if (!isObject(raw) || !resource) return [];
