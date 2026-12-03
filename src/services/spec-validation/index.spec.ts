@@ -248,6 +248,27 @@ describe('spec-validation', () => {
       });
     });
 
+    // ajv reads an empty `$schema` as absent; it must not pass as 2020-12.
+    it.each(['', 'https://example.com/not-a-dialect'])(
+      'marks a declared dialect %p it does not know invalid',
+      async (dialect) => {
+        mockFetchOnce({
+          body: JSON.stringify({
+            resources: [
+              {
+                resource: 'https://agent.example/x/summarize',
+                inputSchema: { $schema: dialect, type: 'object' },
+              },
+            ],
+          }),
+        });
+        const result = await validateX402Manifest(
+          'https://agent.example/.well-known/x402.json'
+        );
+        expect(result.outcome).toBe('invalid');
+      }
+    );
+
     it('marks an unknown declared dialect invalid instead of throwing', async () => {
       mockFetchOnce({
         body: JSON.stringify({
@@ -332,6 +353,44 @@ describe('spec-validation', () => {
               },
             },
           ],
+        }),
+      });
+      const result = await validateX402Manifest(
+        'https://agent.example/.well-known/x402'
+      );
+      expect(result.outcome).toBe('invalid');
+    });
+
+    // Bazaar items under `resources` also fit the Masumi manifest shape. The
+    // price data marks them as discovery, so their schema is still checked.
+    it('reads a resources list with accepts as discovery and checks its schema', async () => {
+      const doc = (schema: unknown) =>
+        JSON.stringify({
+          resources: [
+            {
+              resource: 'https://agent.example/api/report',
+              accepts: [{ scheme: 'exact', network: 'eip155:8453' }],
+              extensions: { bazaar: { schema } },
+            },
+          ],
+        });
+      mockFetchOnce({ body: doc({ type: 'object' }) });
+      await expect(
+        validateX402Manifest('https://agent.example/.well-known/x402')
+      ).resolves.toMatchObject({ outcome: 'valid', format: 'X402Discovery' });
+      mockFetchOnce({ body: doc({ type: 'definitely-not-a-type' }) });
+      await expect(
+        validateX402Manifest('https://agent.example/.well-known/x402')
+      ).resolves.toMatchObject({ outcome: 'invalid' });
+    });
+
+    it.each([
+      ['a string bazaar schema', { extensions: { bazaar: { schema: 'x' } } }],
+      ['a URL with an invalid port', { resource: 'https://a.example:99999/x' }],
+    ])('rejects a discovery entry with %s', async (_label, fields) => {
+      mockFetchOnce({
+        body: JSON.stringify({
+          items: [{ resource: 'https://agent.example/api', ...fields }],
         }),
       });
       const result = await validateX402Manifest(

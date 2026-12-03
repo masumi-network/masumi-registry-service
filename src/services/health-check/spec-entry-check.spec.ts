@@ -1,4 +1,4 @@
-import { $Enums } from '@prisma/client';
+import { $Enums, Prisma } from '@prisma/client';
 import {
   checkSpecEntry,
   specCachePatch,
@@ -199,7 +199,9 @@ describe('checkSpecEntry', () => {
 
   // 202 of 1,408 real x402 seller OpenAPI docs are over the 256 KiB cache cap.
   // Their format must still reach the row, or callers cannot tell them apart.
-  it('records the spec format when the spec is too large to cache', async () => {
+  // Also clears the old snapshot, so GET /{id}/spec never serves an older
+  // document under the new format.
+  it('records the spec format and clears the cache when the spec is too large', async () => {
     const large = {
       openapi: '3.1.0',
       info: { title: 'Big', version: '1' },
@@ -216,8 +218,10 @@ describe('checkSpecEntry', () => {
         openApiSpecUrl: 'https://agent.example/openapi.json',
       })
     );
-    expect(result.spec).toBeUndefined();
+    expect(result.spec).toBeNull();
     expect(specCachePatch(result)).toEqual({
+      spec: Prisma.DbNull,
+      specValidatedAt: null,
       specFormat: $Enums.SpecFormat.OpenApi,
     });
   });
