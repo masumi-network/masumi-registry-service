@@ -819,6 +819,52 @@ describe('checkVerifyAndUpdateRegistryEntries uptime tracking', () => {
     });
   });
 
+  it('drops a probe result when a sync changed the entry during the probe', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({ type: 'masumi-agent', agentIdentifier: 'asset-1' }),
+    });
+    const lastUptimeCheck = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const loadedAt = new Date(Date.now() - 60 * 1000);
+    jest
+      .spyOn(prisma.registryEntry, 'findUnique')
+      .mockResolvedValue({ id: 'entry-1', status: 'Online' } as never);
+    // The sync wrote new metadata after the entry was loaded.
+    jest.spyOn(prisma.registryEntry, 'findFirst').mockResolvedValue({
+      status: $Enums.Status.Offline,
+      lastUptimeCheck,
+      uptimeEwma: 1,
+      updatedAt: new Date(),
+    } as never);
+    const updateManySpy = jest
+      .spyOn(prisma.registryEntry, 'updateMany')
+      .mockResolvedValue({ count: 1 });
+    jest
+      .spyOn(prisma.healthCheckEvent, 'createMany')
+      .mockResolvedValue({ count: 0 });
+
+    await healthCheckService.checkVerifyAndUpdateRegistryEntries({
+      registryEntries: [
+        {
+          id: 'entry-1',
+          status: $Enums.Status.Offline,
+          lastUptimeCheck,
+          updatedAt: loadedAt,
+          uptimeEwma: 1,
+          apiBaseUrl: 'https://agent.example.com',
+          type: 'Standard',
+          assetIdentifier: 'asset-1',
+          RegistrySource: { policyId: 'policy-id' },
+        },
+      ] as never,
+      minHealthCheckDate: new Date(),
+      trigger: 'Job',
+    });
+
+    expect(updateManySpy).not.toHaveBeenCalled();
+  });
+
   it('still returns checked entries when recording events fails', async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,

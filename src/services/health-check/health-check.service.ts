@@ -377,7 +377,9 @@ async function checkVerifyAndUpdateRegistryEntries({
       prisma,
       { id: entry.id },
       $Enums.Status.Offline,
-      checkedAt
+      checkedAt,
+      {},
+      entry.updatedAt
     );
     if (result === 'applied') {
       recorded.push({ id: entry.id, status: $Enums.Status.Offline });
@@ -399,7 +401,8 @@ async function checkVerifyAndUpdateRegistryEntries({
         { id: s.id },
         s.status,
         checkedAt,
-        specCachePatch(s) // caches a just-validated spec snapshot
+        specCachePatch(s), // caches a just-validated spec snapshot
+        entriesById.get(s.id)!.updatedAt
       );
       if (result === 'applied') recorded.push({ id: s.id, status: s.status });
       // Return the stored row either way: when this write was skipped it holds

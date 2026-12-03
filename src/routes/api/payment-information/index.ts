@@ -101,7 +101,7 @@ export const queryPaymentInformationSchemaOutput = z
     openApiSpecUrl: z.string().nullable(),
     x402ResourcesUrl: z.string().nullable(),
     specFormat: z
-      .nativeEnum($Enums.SpecFormat)
+      .enum($Enums.SpecFormat)
       .nullable()
       .describe(
         'Format of the last valid spec: OpenApi, X402Manifest (Masumi x402 ' +

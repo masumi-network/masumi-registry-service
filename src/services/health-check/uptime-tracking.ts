@@ -77,19 +77,34 @@ export type UptimeCheckResult = 'applied' | 'missing' | 'skipped';
 // state, so the write is a compare-and-set on lastUptimeCheck: when a
 // concurrent check (job, request or sync) wrote first, re-read and recompute
 // instead of overwriting its interval.
+// `loadedAt`: the row's updatedAt when the caller loaded it. A row that
+// changed since then (a registry sync wrote new metadata) is skipped: the
+// probe checked the old metadata, so its status and spec are stale.
 async function applyUptimeCheck(
   db: UptimeClient,
   entry: EntryKey,
   status: $Enums.Status,
   checkedAt: Date,
-  extraData: Prisma.RegistryEntryUpdateManyMutationInput = {}
+  extraData: Prisma.RegistryEntryUpdateManyMutationInput = {},
+  loadedAt?: Date
 ): Promise<UptimeCheckResult> {
   for (let attempt = 0; attempt < MAX_UPTIME_WRITE_ATTEMPTS; attempt++) {
     const previous = await db.registryEntry.findFirst({
       where: entry,
-      select: { status: true, lastUptimeCheck: true, uptimeEwma: true },
+      select: {
+        status: true,
+        lastUptimeCheck: true,
+        uptimeEwma: true,
+        updatedAt: true,
+      },
     });
     if (previous == null) return 'missing';
+    if (
+      loadedAt != null &&
+      previous.updatedAt.getTime() !== loadedAt.getTime()
+    ) {
+      return 'skipped';
+    }
     // Burned agents stay Deregistered: a still-live endpoint must not revive
     // them, also when the burn lands while the probe runs.
     if (previous.status === $Enums.Status.Deregistered) return 'skipped';
@@ -100,6 +115,7 @@ async function applyUptimeCheck(
         ...entry,
         lastUptimeCheck: previous.lastUptimeCheck,
         status: { not: $Enums.Status.Deregistered },
+        ...(loadedAt != null ? { updatedAt: loadedAt } : {}),
       },
       data: {
         status,

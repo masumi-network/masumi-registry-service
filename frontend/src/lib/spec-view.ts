@@ -360,9 +360,12 @@ function discoverySchemas(
   const parts = schema && isObject(schema.properties) ? schema.properties : undefined;
   // An envelope part is an object schema. A plain field that happens to be named
   // input or output (a string, say) means the schema is flat: show it whole.
-  // A boolean part (output: false) is an envelope part too; it has nothing to show.
+  // A boolean part (output: false) is an envelope part too, but only when the
+  // schema has no other fields: { prompt, output: false } is a flat schema.
+  const onlyParts =
+    parts != null && Object.keys(parts).every((key) => key === 'input' || key === 'output');
   const isPart = (value: unknown) =>
-    typeof value === 'boolean' ||
+    (typeof value === 'boolean' && onlyParts) ||
     (isObject(value) && (value.type === 'object' || isObject(value.properties)));
   const envelope = parts != null && (isPart(parts.input) || isPart(parts.output));
   const input = envelope && isObject(parts.input) ? parts.input : undefined;
@@ -391,10 +394,13 @@ function readX402Discovery(spec: JsonObject): X402View | null {
     if (!isObject(raw)) return [];
     const resource = text(raw.resource) ?? text(raw.url) ?? text(raw.path);
     if (!resource) return [];
+    // { resource: URL, path: "POST /x" }: the method sits on another target.
+    const methodOf = (target: unknown) => text(target)?.match(/^([A-Z]+) /)?.[1];
+    const prefix = methodOf(raw.resource) ?? methodOf(raw.url) ?? methodOf(raw.path);
     return [
       {
         resource,
-        method: text(raw.method),
+        method: text(raw.method) ?? (methodOf(resource) ? undefined : prefix),
         type: text(raw.type),
         description: text(raw.description),
         mimeType: text(raw.mimeType),

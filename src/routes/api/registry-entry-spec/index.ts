@@ -21,7 +21,7 @@ export const registryEntrySpecSchemaOutput = z
     specValidatedAt: z.date().nullable(),
     // Format of the last valid spec. X402 entries are either X402Manifest
     // (Masumi resource manifest) or X402Discovery (plain x402 discovery JSON).
-    specFormat: z.nativeEnum($Enums.SpecFormat).nullable(),
+    specFormat: z.enum($Enums.SpecFormat).nullable(),
     // The last fetched + validated spec snapshot: an OpenAPI document (OpenApi
     // entries) or an x402 manifest or discovery JSON (X402 entries, see
     // specFormat). Null until the first successful validation, and when the
