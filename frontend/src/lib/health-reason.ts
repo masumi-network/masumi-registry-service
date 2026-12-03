@@ -11,10 +11,18 @@ export const SPEC_NAMES: Record<Exclude<RegistryEntry['type'], 'Standard'>, stri
   A2A: 'A2A agent card',
 };
 
+/** Name of each validated spec format (RegistryEntry.specFormat). */
+export const SPEC_FORMAT_NAMES: Record<NonNullable<RegistryEntry['specFormat']>, string> = {
+  OpenApi: 'OpenAPI document',
+  X402Manifest: 'Masumi x402 manifest',
+  X402Discovery: 'x402 discovery JSON',
+  A2AAgentCard: 'A2A agent card',
+};
+
 const SPEC_RULES: Record<Exclude<RegistryEntry['type'], 'Standard'>, string> = {
   OpenApi:
     'It must be JSON or YAML, at most 5 MiB, declare OpenAPI 3.0 or 3.1 with an info title and version, and contain paths, components or webhooks.',
-  X402: 'It must be JSON, at most 5 MiB, list at least one resource with a valid URL, and every input or output schema must be valid JSON Schema.',
+  X402: 'It must be JSON, at most 5 MiB, and list at least one resource: a Masumi x402 manifest (resources with a valid URL), or an x402 discovery file such as /.well-known/x402 (resources, endpoints or items, each a URL, a /path or an object naming one). Every embedded schema must be valid JSON Schema.',
   A2A: 'It must be served over HTTPS, be a valid agent card, and support every protocol version the entry declares.',
 };
 

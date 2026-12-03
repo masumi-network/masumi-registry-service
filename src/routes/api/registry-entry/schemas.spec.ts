@@ -31,6 +31,7 @@ function entry(
     apiBaseUrl: 'https://agent.example',
     openApiSpecUrl: null,
     x402ResourcesUrl: null,
+    specFormat: null,
     A2A: null,
     authorName: null,
     authorOrganization: null,
