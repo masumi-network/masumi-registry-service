@@ -342,10 +342,22 @@ export interface X402View {
 const DISCOVERY_LIST_KEYS = ['resources', 'endpoints', 'items'] as const;
 
 /** The JSON Schema an x402 Bazaar entry carries at extensions.bazaar.schema. */
-function bazaarSchema(raw: JsonObject): JsonObject | undefined {
+// Request and response schemas of a discovery entry: inputSchema / outputSchema when
+// the entry has them, else the Bazaar extension. Bazaar wraps both in one schema as
+// properties.input and properties.output; a schema without those reads as the input.
+function discoverySchemas(raw: JsonObject): Pick<X402Resource, 'inputSchema' | 'outputSchema'> {
   const extensions = isObject(raw.extensions) ? raw.extensions : undefined;
   const bazaar = extensions && isObject(extensions.bazaar) ? extensions.bazaar : undefined;
-  return bazaar && isObject(bazaar.schema) ? bazaar.schema : undefined;
+  const schema = bazaar && isObject(bazaar.schema) ? bazaar.schema : undefined;
+  const parts = schema && isObject(schema.properties) ? schema.properties : undefined;
+  const input = parts && isObject(parts.input) ? parts.input : undefined;
+  const output = parts && isObject(parts.output) ? parts.output : undefined;
+  return {
+    inputSchema: isObject(raw.inputSchema)
+      ? raw.inputSchema
+      : (input ?? (output ? undefined : schema)),
+    outputSchema: isObject(raw.outputSchema) ? raw.outputSchema : output,
+  };
 }
 
 /**
@@ -368,7 +380,7 @@ function readX402Discovery(spec: JsonObject): X402View | null {
         type: text(raw.type),
         description: text(raw.description),
         mimeType: text(raw.mimeType),
-        inputSchema: bazaarSchema(raw),
+        ...discoverySchemas(raw),
       },
     ];
   });

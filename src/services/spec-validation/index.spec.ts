@@ -387,6 +387,8 @@ describe('spec-validation', () => {
     it.each([
       ['a string bazaar schema', { extensions: { bazaar: { schema: 'x' } } }],
       ['a URL with an invalid port', { resource: 'https://a.example:99999/x' }],
+      ['a protocol-relative URL', { resource: '//evil.example/x' }],
+      ['a word that is not an HTTP method', { resource: 'FOOBAR /x' }],
     ])('rejects a discovery entry with %s', async (_label, fields) => {
       mockFetchOnce({
         body: JSON.stringify({
@@ -397,6 +399,24 @@ describe('spec-validation', () => {
         'https://agent.example/.well-known/x402'
       );
       expect(result.outcome).toBe('invalid');
+    });
+
+    // The manifest has no method field, so reading this as a manifest drops it.
+    it('reads a resources list with a method as discovery', async () => {
+      mockFetchOnce({
+        body: JSON.stringify({
+          resources: [
+            { resource: 'https://agent.example/api', method: 'POST' },
+          ],
+        }),
+      });
+      const result = await validateX402Manifest(
+        'https://agent.example/.well-known/x402'
+      );
+      expect(result).toMatchObject({
+        outcome: 'valid',
+        format: 'X402Discovery',
+      });
     });
 
     it('rejects an entry that names no resource, url or path', async () => {

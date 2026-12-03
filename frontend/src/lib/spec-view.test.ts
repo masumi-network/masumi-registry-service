@@ -101,6 +101,22 @@ describe('readX402 discovery JSON', () => {
     // The same JSON is not a Masumi manifest, so without the format it is unreadable.
     assert.equal(readX402(spec), null);
   });
+
+  it('splits a Bazaar schema into its input and output parts', () => {
+    const input = { type: 'object', properties: { q: { type: 'string' } } };
+    const output = { type: 'object' };
+    const spec = {
+      items: [
+        {
+          resource: 'https://a/r',
+          extensions: { bazaar: { schema: { type: 'object', properties: { input, output } } } },
+        },
+      ],
+    };
+    const [resource] = readX402(spec, 'X402Discovery')?.resources ?? [];
+    assert.deepEqual(resource?.inputSchema, input);
+    assert.deepEqual(resource?.outputSchema, output);
+  });
 });
 
 describe('readAgentCard', () => {

@@ -122,8 +122,10 @@ const x402ManifestSchema = z.object({
 // ("https://...", "/path" or "GET /path"), or an object that names the
 // resource by `resource`, `url` or `path`. Price data (`accepts`) and the rest
 // stay as the seller wrote them; the registry does not price from this file.
-// An absolute http(s) URL, a path ("/x") or a method plus path ("GET /x").
-const DISCOVERY_PATH_PATTERN = /^(?:[A-Z]+ )?\/\S*$/;
+// A path ("/x") or an HTTP method plus path ("GET /x"). "//host" is a
+// protocol-relative URL that points at another host, so it is not a path.
+const DISCOVERY_PATH_PATTERN =
+  /^(?:(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) )?\/(?!\/)\S*$/;
 function isDiscoveryTarget(value: string): boolean {
   if (DISCOVERY_PATH_PATTERN.test(value)) return true;
   if (/\s/.test(value)) return false;
@@ -201,7 +203,8 @@ function isJsonSchemaObject(value: unknown): boolean {
 
 // True when the document carries fields that only discovery JSON uses: a list
 // under `endpoints` / `items`, string entries, or entries with price data
-// (`accepts`) or extensions. Such a document is never read as a manifest.
+// (`accepts`), extensions or an HTTP method. Such a document is never read as
+// a manifest.
 function hasDiscoveryMarkers(doc: unknown): boolean {
   const list = discoveryEntries(doc);
   if (list == null) return false;
@@ -211,7 +214,7 @@ function hasDiscoveryMarkers(doc: unknown): boolean {
       typeof entry === 'string' ||
       (entry != null &&
         typeof entry === 'object' &&
-        ('accepts' in entry || 'extensions' in entry))
+        ('accepts' in entry || 'extensions' in entry || 'method' in entry))
   );
 }
 
