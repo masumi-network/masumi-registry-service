@@ -186,7 +186,6 @@ const discoveryEntrySchema = z.union([
       return new Set(methods).size <= 1;
     }, 'method does not match the method in the path'),
 ]);
-const discoveryListSchema = z.array(discoveryEntrySchema).min(1);
 const X402_DISCOVERY_LIST_KEYS = ['resources', 'endpoints', 'items'] as const;
 
 function discoveryEntries(doc: unknown): unknown[] | null {
@@ -233,8 +232,8 @@ function isJsonSchemaObject(value: unknown): boolean {
 
 // True when the document carries fields that only discovery JSON uses: a list
 // under `endpoints` / `items`, string entries, or entries with price data
-// (`accepts`), extensions or an HTTP method. Such a document is never read as
-// a manifest.
+// (`accepts`), extensions, an HTTP method, or a `url` / `path` target. Such a
+// document is never read as a manifest.
 function hasDiscoveryMarkers(doc: unknown): boolean {
   const list = discoveryEntries(doc);
   if (list == null) return false;
@@ -255,9 +254,12 @@ function validateX402Discovery(doc: unknown): string | null {
   if (list == null) {
     return `no ${X402_DISCOVERY_LIST_KEYS.join(' / ')} list`;
   }
-  const result = discoveryListSchema.safeParse(list);
-  if (!result.success) {
-    return result.error.issues[0]?.message ?? 'unknown';
+  if (list.length === 0) return 'the list is empty';
+  // One entry at a time: stop at the first bad entry instead of building an
+  // error for every entry of a large document.
+  for (const entry of list) {
+    const result = discoveryEntrySchema.safeParse(entry);
+    if (!result.success) return result.error.issues[0]?.message ?? 'unknown';
   }
   for (const [index, entry] of list.entries()) {
     for (const [label, schema] of discoverySchemasOf(entry)) {
