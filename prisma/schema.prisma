@@ -70,6 +70,11 @@ model RegistryEntry {
   // valid; the periodic health loop refreshes both and reconciles status.
   spec               Json?
   specValidatedAt    DateTime?
+  // Which document format the last valid spec used. X402 entries can link to a
+  // Masumi resource manifest (X402Manifest) or to a plain x402 discovery JSON
+  // such as /.well-known/x402 (X402Discovery); this field tells them apart.
+  // Null for Standard entries and until the first successful validation.
+  specFormat         SpecFormat?
   description        String?
   authorName         String?
   authorContactEmail String?
@@ -296,6 +301,14 @@ enum RegistryEntryType {
   OpenApi
   X402
   A2A
+}
+
+// Document format of a validated spec (see RegistryEntry.specFormat).
+enum SpecFormat {
+  OpenApi
+  X402Manifest
+  X402Discovery
+  A2AAgentCard
 }
 
 enum Status {
