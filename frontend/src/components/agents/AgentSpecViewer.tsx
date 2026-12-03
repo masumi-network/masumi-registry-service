@@ -282,15 +282,21 @@ function X402Spec({ view }: { view: X402View }) {
               {resource.mimeType && (
                 <p className="text-xs text-muted-foreground">Responds with {resource.mimeType}</p>
               )}
-              {/* Each embedded schema is its own JSON Schema document, so it is its own root. */}
+              {/* An embedded schema is its own root, unless it was split out of a Bazaar wrapper. */}
               {resource.inputSchema && (
                 <Block title="Input">
-                  <SchemaView root={resource.inputSchema} schema={resource.inputSchema} />
+                  <SchemaView
+                    root={resource.inputRoot ?? resource.inputSchema}
+                    schema={resource.inputSchema}
+                  />
                 </Block>
               )}
               {resource.outputSchema && (
                 <Block title="Output">
-                  <SchemaView root={resource.outputSchema} schema={resource.outputSchema} />
+                  <SchemaView
+                    root={resource.outputRoot ?? resource.outputSchema}
+                    schema={resource.outputSchema}
+                  />
                 </Block>
               )}
             </Disclosure>

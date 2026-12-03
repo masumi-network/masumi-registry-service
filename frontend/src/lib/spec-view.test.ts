@@ -116,6 +116,24 @@ describe('readX402 discovery JSON', () => {
     const [resource] = readX402(spec, 'X402Discovery')?.resources ?? [];
     assert.deepEqual(resource?.inputSchema, input);
     assert.deepEqual(resource?.outputSchema, output);
+    // $refs in the split parts resolve against the Bazaar wrapper.
+    assert.deepEqual(resource?.outputRoot, spec.items[0].extensions.bazaar.schema);
+  });
+
+  it('lets a direct schema win over the Bazaar one, also when it is a boolean', () => {
+    const spec = {
+      items: [
+        {
+          resource: 'https://a/r',
+          outputSchema: false,
+          extensions: {
+            bazaar: { schema: { properties: { output: { type: 'string' } } } },
+          },
+        },
+      ],
+    };
+    const [resource] = readX402(spec, 'X402Discovery')?.resources ?? [];
+    assert.equal(resource?.outputSchema, undefined);
   });
 });
 

@@ -124,8 +124,18 @@ const x402ManifestSchema = z.object({
 // stay as the seller wrote them; the registry does not price from this file.
 // A path ("/x") or an HTTP method plus path ("GET /x"). "//host" is a
 // protocol-relative URL that points at another host, so it is not a path.
-const DISCOVERY_PATH_PATTERN =
-  /^(?:(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) )?\/(?!\/)\S*$/;
+const HTTP_METHODS = [
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'HEAD',
+  'OPTIONS',
+] as const;
+const DISCOVERY_PATH_PATTERN = new RegExp(
+  `^(?:(?:${HTTP_METHODS.join('|')}) )?\\/(?!\\/)\\S*$`
+);
 function isDiscoveryTarget(value: string): boolean {
   if (DISCOVERY_PATH_PATTERN.test(value)) return true;
   // new URL() would also accept "https:host" and normalise it.
@@ -150,6 +160,8 @@ const discoveryEntrySchema = z.union([
       resource: discoveryTargetSchema.optional(),
       url: discoveryTargetSchema.optional(),
       path: discoveryTargetSchema.optional(),
+      // Free text: real sellers write values such as "GET-or-POST".
+      method: z.string().optional(),
       accepts: z.array(jsonObjectSchema).optional(),
     })
     .passthrough()
@@ -157,6 +169,18 @@ const discoveryEntrySchema = z.union([
       (entry) =>
         entry.resource != null || entry.url != null || entry.path != null,
       'each entry needs resource, url or path'
+    )
+    // "POST /x" with method "GET" names two different calls.
+    .refine(
+      (entry) =>
+        entry.method == null ||
+        [entry.resource, entry.url, entry.path].every(
+          (target) =>
+            target == null ||
+            !/^[A-Z]+ /.test(target) ||
+            target.startsWith(`${entry.method} `)
+        ),
+      'method does not match the method in the path'
     ),
 ]);
 const discoveryListSchema = z.array(discoveryEntrySchema).min(1);

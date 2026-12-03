@@ -413,6 +413,10 @@ describe('spec-validation', () => {
         { resource: 'https:a.example' },
       ],
       ['a word that is not an HTTP method', { resource: 'FOOBAR /x' }],
+      [
+        'a method that differs from the path',
+        { path: 'POST /x', method: 'GET' },
+      ],
     ])('rejects a discovery entry with %s', async (_label, fields) => {
       mockFetchOnce({
         body: JSON.stringify({

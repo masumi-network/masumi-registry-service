@@ -332,6 +332,9 @@ interface X402Resource {
   mimeType?: string;
   inputSchema?: JsonObject;
   outputSchema?: JsonObject;
+  /** Documents that `$ref`s in inputSchema / outputSchema resolve against, when not the schema itself. */
+  inputRoot?: JsonObject;
+  outputRoot?: JsonObject;
 }
 
 export interface X402View {
@@ -342,21 +345,29 @@ export interface X402View {
 const DISCOVERY_LIST_KEYS = ['resources', 'endpoints', 'items'] as const;
 
 /** The JSON Schema an x402 Bazaar entry carries at extensions.bazaar.schema. */
-// Request and response schemas of a discovery entry: inputSchema / outputSchema when
-// the entry has them, else the Bazaar extension. Bazaar wraps both in one schema as
-// properties.input and properties.output; a schema without those reads as the input.
-function discoverySchemas(raw: JsonObject): Pick<X402Resource, 'inputSchema' | 'outputSchema'> {
+// Request and response schemas of a discovery entry. A direct inputSchema / outputSchema
+// wins whenever it is present; a boolean one (true / false) has no fields to show, so
+// it shows nothing rather than the Bazaar fallback. Otherwise the Bazaar extension is
+// used: it wraps both in one schema as properties.input and properties.output (a
+// schema without those reads as the input), and its `$ref`s resolve against that
+// wrapper, so the wrapper is returned as the root.
+function discoverySchemas(
+  raw: JsonObject,
+): Pick<X402Resource, 'inputSchema' | 'outputSchema' | 'inputRoot' | 'outputRoot'> {
   const extensions = isObject(raw.extensions) ? raw.extensions : undefined;
   const bazaar = extensions && isObject(extensions.bazaar) ? extensions.bazaar : undefined;
   const schema = bazaar && isObject(bazaar.schema) ? bazaar.schema : undefined;
   const parts = schema && isObject(schema.properties) ? schema.properties : undefined;
   const input = parts && isObject(parts.input) ? parts.input : undefined;
   const output = parts && isObject(parts.output) ? parts.output : undefined;
+  const direct = (value: unknown) => (isObject(value) ? value : undefined);
+  const directInput = raw.inputSchema !== undefined;
+  const directOutput = raw.outputSchema !== undefined;
   return {
-    inputSchema: isObject(raw.inputSchema)
-      ? raw.inputSchema
-      : (input ?? (output ? undefined : schema)),
-    outputSchema: isObject(raw.outputSchema) ? raw.outputSchema : output,
+    inputSchema: directInput ? direct(raw.inputSchema) : (input ?? (output ? undefined : schema)),
+    outputSchema: directOutput ? direct(raw.outputSchema) : output,
+    inputRoot: directInput ? undefined : schema,
+    outputRoot: directOutput ? undefined : schema,
   };
 }
 
