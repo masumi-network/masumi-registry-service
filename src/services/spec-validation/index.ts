@@ -122,8 +122,8 @@ const x402ManifestSchema = z.object({
 // ("https://...", "/path" or "GET /path"), or an object that names the
 // resource by `resource`, `url` or `path`. Price data (`accepts`) and the rest
 // stay as the seller wrote them; the registry does not price from this file.
-// A path ("/x") or an HTTP method plus path ("GET /x"). "//host" is a
-// protocol-relative URL that points at another host, so it is not a path.
+// A path ("/x") or an HTTP method plus path ("GET /x"). "//host" and "/\\host"
+// are protocol-relative URLs that point at another host, so they are not paths.
 const HTTP_METHODS = [
   'GET',
   'POST',
@@ -134,12 +134,13 @@ const HTTP_METHODS = [
   'OPTIONS',
 ] as const;
 const DISCOVERY_PATH_PATTERN = new RegExp(
-  `^(?:(?:${HTTP_METHODS.join('|')}) )?\\/(?!\\/)\\S*$`
+  `^(?:(?:${HTTP_METHODS.join('|')}) )?\\/(?![/\\\\])\\S*$`
 );
 function isDiscoveryTarget(value: string): boolean {
   if (DISCOVERY_PATH_PATTERN.test(value)) return true;
   // new URL() would also accept "https:host" and normalise it.
-  if (/\s/.test(value) || !/^https?:\/\//i.test(value)) return false;
+  // A third slash or a backslash after the scheme is normalised away too.
+  if (/\s/.test(value) || !/^https?:\/\/[^/\\]/i.test(value)) return false;
   try {
     const { protocol } = new URL(value);
     return protocol === 'https:' || protocol === 'http:';

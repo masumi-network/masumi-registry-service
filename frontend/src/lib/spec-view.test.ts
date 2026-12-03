@@ -120,6 +120,17 @@ describe('readX402 discovery JSON', () => {
     assert.deepEqual(resource?.outputRoot, spec.items[0].extensions.bazaar.schema);
   });
 
+  it('keeps a flat Bazaar schema whole when a field is merely named output', () => {
+    const schema = {
+      type: 'object',
+      properties: { prompt: { type: 'string' }, output: { type: 'string', enum: ['json'] } },
+    };
+    const spec = { items: [{ resource: 'https://a/r', extensions: { bazaar: { schema } } }] };
+    const [resource] = readX402(spec, 'X402Discovery')?.resources ?? [];
+    assert.deepEqual(resource?.inputSchema, schema);
+    assert.equal(resource?.outputSchema, undefined);
+  });
+
   it('lets a direct schema win over the Bazaar one, also when it is a boolean', () => {
     const spec = {
       items: [

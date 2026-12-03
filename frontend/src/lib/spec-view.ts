@@ -358,8 +358,13 @@ function discoverySchemas(
   const bazaar = extensions && isObject(extensions.bazaar) ? extensions.bazaar : undefined;
   const schema = bazaar && isObject(bazaar.schema) ? bazaar.schema : undefined;
   const parts = schema && isObject(schema.properties) ? schema.properties : undefined;
-  const input = parts && isObject(parts.input) ? parts.input : undefined;
-  const output = parts && isObject(parts.output) ? parts.output : undefined;
+  // An envelope part is an object schema. A plain field that happens to be named
+  // input or output (a string, say) means the schema is flat: show it whole.
+  const isPart = (value: unknown): value is JsonObject =>
+    isObject(value) && (value.type === 'object' || isObject(value.properties));
+  const envelope = parts != null && (isPart(parts.input) || isPart(parts.output));
+  const input = envelope && isObject(parts.input) ? parts.input : undefined;
+  const output = envelope && isObject(parts.output) ? parts.output : undefined;
   const direct = (value: unknown) => (isObject(value) ? value : undefined);
   const directInput = raw.inputSchema !== undefined;
   const directOutput = raw.outputSchema !== undefined;

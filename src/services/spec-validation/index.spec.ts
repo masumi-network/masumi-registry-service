@@ -409,6 +409,14 @@ describe('spec-validation', () => {
       ['a URL with an invalid port', { resource: 'https://a.example:99999/x' }],
       ['a protocol-relative URL', { resource: '//evil.example/x' }],
       [
+        'a backslash protocol-relative URL',
+        { resource: 'GET /\\evil.example/x' },
+      ],
+      [
+        'a third slash after the scheme',
+        { resource: 'https:///evil.example/x' },
+      ],
+      [
         'a URL with no slashes after the scheme',
         { resource: 'https:a.example' },
       ],
