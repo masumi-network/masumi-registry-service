@@ -311,6 +311,26 @@ describe('spec-validation', () => {
       });
     });
 
+    it('accepts a boolean bazaar schema (true is a valid JSON Schema)', async () => {
+      mockFetchOnce({
+        body: JSON.stringify({
+          items: [
+            {
+              resource: 'https://agent.example/api',
+              extensions: { bazaar: { schema: true } },
+            },
+          ],
+        }),
+      });
+      const result = await validateX402Manifest(
+        'https://agent.example/.well-known/x402'
+      );
+      expect(result).toMatchObject({
+        outcome: 'valid',
+        format: 'X402Discovery',
+      });
+    });
+
     it('accepts Bazaar-style entries with accepts and a draft-07 bazaar schema', async () => {
       mockFetchOnce({
         body: JSON.stringify({
@@ -388,6 +408,10 @@ describe('spec-validation', () => {
       ['a string bazaar schema', { extensions: { bazaar: { schema: 'x' } } }],
       ['a URL with an invalid port', { resource: 'https://a.example:99999/x' }],
       ['a protocol-relative URL', { resource: '//evil.example/x' }],
+      [
+        'a URL with no slashes after the scheme',
+        { resource: 'https:a.example' },
+      ],
       ['a word that is not an HTTP method', { resource: 'FOOBAR /x' }],
     ])('rejects a discovery entry with %s', async (_label, fields) => {
       mockFetchOnce({

@@ -16,15 +16,16 @@ export const registryEntrySpecSchemaOutput = z
     type: z.nativeEnum($Enums.RegistryEntryType),
     status: z.nativeEnum($Enums.Status),
     // When the cached spec was last proven valid; null before any successful
-    // validation (the periodic health loop populates it).
+    // validation (the periodic health loop populates it), and null again when
+    // a valid spec is too large to cache (spec is then null too).
     specValidatedAt: z.date().nullable(),
     // Format of the last valid spec. X402 entries are either X402Manifest
     // (Masumi resource manifest) or X402Discovery (plain x402 discovery JSON).
     specFormat: z.nativeEnum($Enums.SpecFormat).nullable(),
     // The last fetched + validated spec snapshot: an OpenAPI document (OpenApi
     // entries) or an x402 manifest or discovery JSON (X402 entries, see
-    // specFormat). Null until the first
-    // successful validation.
+    // specFormat). Null until the first successful validation, and when the
+    // last valid spec was too large to cache (over 256 KiB).
     spec: z.unknown().nullable(),
   })
   .openapi('RegistryEntrySpec');

@@ -128,7 +128,8 @@ const DISCOVERY_PATH_PATTERN =
   /^(?:(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) )?\/(?!\/)\S*$/;
 function isDiscoveryTarget(value: string): boolean {
   if (DISCOVERY_PATH_PATTERN.test(value)) return true;
-  if (/\s/.test(value)) return false;
+  // new URL() would also accept "https:host" and normalise it.
+  if (/\s/.test(value) || !/^https?:\/\//i.test(value)) return false;
   try {
     const { protocol } = new URL(value);
     return protocol === 'https:' || protocol === 'http:';
@@ -192,7 +193,9 @@ function discoverySchemasOf(entry: unknown): [string, unknown][] {
   return found;
 }
 
+// true and false are valid JSON Schemas too (match anything / nothing).
 function isJsonSchemaObject(value: unknown): boolean {
+  if (typeof value === 'boolean') return true;
   return (
     value != null &&
     typeof value === 'object' &&
