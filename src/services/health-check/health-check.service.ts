@@ -210,7 +210,7 @@ function probedMetadata(entry: {
   apiBaseUrl: string | null;
   openApiSpecUrl: string | null;
   x402ResourcesUrl: string | null;
-  A2A: { agentCardUrl: string } | null;
+  A2A: { agentCardUrl: string; protocolVersions: string[] } | null;
 }): Prisma.RegistryEntryWhereInput {
   return {
     type: entry.type,
@@ -220,7 +220,13 @@ function probedMetadata(entry: {
     A2A:
       entry.A2A == null
         ? { is: null }
-        : { is: { agentCardUrl: entry.A2A.agentCardUrl } },
+        : {
+            is: {
+              agentCardUrl: entry.A2A.agentCardUrl,
+              // The card check compares the card with these versions.
+              protocolVersions: { equals: entry.A2A.protocolVersions },
+            },
+          },
   };
 }
 
