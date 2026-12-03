@@ -149,7 +149,10 @@ describe('spec-validation', () => {
       const result = await validateX402Manifest(
         'https://agent.example/.well-known/x402.json'
       );
-      expect(result.outcome).toBe('valid');
+      expect(result).toMatchObject({
+        outcome: 'valid',
+        format: 'X402Manifest',
+      });
     });
 
     it('rejects a manifest with no resources as invalid', async () => {
@@ -213,6 +216,136 @@ describe('spec-validation', () => {
       });
       const result = await validateX402Manifest(
         'https://agent.example/.well-known/x402.json'
+      );
+      expect(result.outcome).toBe('invalid');
+    });
+  });
+
+  describe('validateX402Manifest JSON Schema dialects', () => {
+    // Regression: ajv threw on a draft-07 `$schema` instead of returning
+    // false, so the health-check item failed instead of reaching a status.
+    it('accepts an embedded draft-07 schema', async () => {
+      mockFetchOnce({
+        body: JSON.stringify({
+          resources: [
+            {
+              resource: 'https://agent.example/x/summarize',
+              inputSchema: {
+                $schema: 'http://json-schema.org/draft-07/schema#',
+                type: 'object',
+                properties: { text: { type: 'string' } },
+              },
+            },
+          ],
+        }),
+      });
+      const result = await validateX402Manifest(
+        'https://agent.example/.well-known/x402.json'
+      );
+      expect(result).toMatchObject({
+        outcome: 'valid',
+        format: 'X402Manifest',
+      });
+    });
+
+    it('marks an unknown declared dialect invalid instead of throwing', async () => {
+      mockFetchOnce({
+        body: JSON.stringify({
+          resources: [
+            {
+              resource: 'https://agent.example/x/summarize',
+              inputSchema: {
+                $schema: 'https://example.com/not-a-dialect',
+                type: 'object',
+              },
+            },
+          ],
+        }),
+      });
+      const result = await validateX402Manifest(
+        'https://agent.example/.well-known/x402.json'
+      );
+      expect(result.outcome).toBe('invalid');
+    });
+  });
+
+  describe('validateX402Manifest discovery JSON', () => {
+    it('accepts a /.well-known/x402 file that lists URL and path strings', async () => {
+      mockFetchOnce({
+        body: JSON.stringify({
+          version: 1,
+          resources: [
+            'https://agent.example/api/report',
+            '/forecast/btc',
+            'GET /api/brief',
+          ],
+        }),
+      });
+      const result = await validateX402Manifest(
+        'https://agent.example/.well-known/x402'
+      );
+      expect(result).toMatchObject({
+        outcome: 'valid',
+        format: 'X402Discovery',
+      });
+    });
+
+    it('accepts Bazaar-style entries with accepts and a draft-07 bazaar schema', async () => {
+      mockFetchOnce({
+        body: JSON.stringify({
+          x402Version: 2,
+          items: [
+            {
+              resource: 'https://agent.example/api/report',
+              type: 'http',
+              accepts: [{ scheme: 'exact', network: 'eip155:8453' }],
+              extensions: {
+                bazaar: {
+                  schema: {
+                    $schema: 'http://json-schema.org/draft-07/schema#',
+                    type: 'object',
+                    properties: { input: { type: 'object' } },
+                  },
+                },
+              },
+            },
+          ],
+        }),
+      });
+      const result = await validateX402Manifest(
+        'https://agent.example/.well-known/x402'
+      );
+      expect(result).toMatchObject({
+        outcome: 'valid',
+        format: 'X402Discovery',
+      });
+    });
+
+    it('rejects a discovery entry whose bazaar schema is not valid JSON Schema', async () => {
+      mockFetchOnce({
+        body: JSON.stringify({
+          endpoints: [
+            {
+              url: 'https://agent.example/api/report',
+              extensions: {
+                bazaar: { schema: { type: 'definitely-not-a-type' } },
+              },
+            },
+          ],
+        }),
+      });
+      const result = await validateX402Manifest(
+        'https://agent.example/.well-known/x402'
+      );
+      expect(result.outcome).toBe('invalid');
+    });
+
+    it('rejects an entry that names no resource, url or path', async () => {
+      mockFetchOnce({
+        body: JSON.stringify({ resources: [{ method: 'GET' }] }),
+      });
+      const result = await validateX402Manifest(
+        'https://agent.example/.well-known/x402'
       );
       expect(result.outcome).toBe('invalid');
     });

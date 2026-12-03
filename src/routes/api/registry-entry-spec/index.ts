@@ -18,8 +18,12 @@ export const registryEntrySpecSchemaOutput = z
     // When the cached spec was last proven valid; null before any successful
     // validation (the periodic health loop populates it).
     specValidatedAt: z.date().nullable(),
+    // Format of the last valid spec. X402 entries are either X402Manifest
+    // (Masumi resource manifest) or X402Discovery (plain x402 discovery JSON).
+    specFormat: z.nativeEnum($Enums.SpecFormat).nullable(),
     // The last fetched + validated spec snapshot: an OpenAPI document (OpenApi
-    // entries) or an x402 resource manifest (X402 entries). Null until the first
+    // entries) or an x402 manifest or discovery JSON (X402 entries, see
+    // specFormat). Null until the first
     // successful validation.
     spec: z.unknown().nullable(),
   })
@@ -65,6 +69,7 @@ export const registryEntrySpecGet = authenticatedEndpointFactory.build({
       type: entry.type,
       status: entry.status,
       specValidatedAt: entry.specValidatedAt,
+      specFormat: entry.specFormat,
       spec: entry.spec ?? null,
     });
   },

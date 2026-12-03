@@ -100,6 +100,15 @@ export const queryPaymentInformationSchemaOutput = z
     apiBaseUrl: z.string().nullable(),
     openApiSpecUrl: z.string().nullable(),
     x402ResourcesUrl: z.string().nullable(),
+    specFormat: z
+      .nativeEnum($Enums.SpecFormat)
+      .nullable()
+      .describe(
+        'Format of the last valid spec: OpenApi, X402Manifest (Masumi x402 ' +
+          'resource manifest), X402Discovery (plain x402 discovery JSON such ' +
+          'as /.well-known/x402) or A2AAgentCard. Null for Standard entries ' +
+          'and before the first successful validation.'
+      ),
     A2A: z
       .object({
         agentCardUrl: z.string(),

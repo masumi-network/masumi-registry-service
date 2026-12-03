@@ -206,6 +206,7 @@ async function getRegistryEntrySpecByIdentifier(params: {
       status: true,
       spec: true,
       specValidatedAt: true,
+      specFormat: true,
     },
   });
 }

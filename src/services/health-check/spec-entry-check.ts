@@ -18,7 +18,12 @@ export function specKindForType(
   return null;
 }
 
-export type SpecEntryCheck = { status: $Enums.Status; spec?: unknown };
+export type SpecEntryCheck = {
+  status: $Enums.Status;
+  spec?: unknown;
+  // Set on every valid check, also when the spec is too large to cache.
+  specFormat?: $Enums.SpecFormat;
+};
 
 /**
  * For OpenApi/X402 entries: fetch + validate the advertised spec URL and map the
@@ -74,8 +79,12 @@ export async function checkSpecEntry(entry: {
       // Online either way; only cache the snapshot when it is small enough to
       // sit inline in the row without bloating every RegistryEntry read.
       return isCacheableSpec(outcome.spec)
-        ? { status: $Enums.Status.Online, spec: outcome.spec }
-        : { status: $Enums.Status.Online };
+        ? {
+            status: $Enums.Status.Online,
+            spec: outcome.spec,
+            specFormat: outcome.format,
+          }
+        : { status: $Enums.Status.Online, specFormat: outcome.format };
     case 'invalid':
       return { status: $Enums.Status.Invalid };
     case 'unreachable':
@@ -98,20 +107,28 @@ function isCacheableSpec(spec: unknown): boolean {
 }
 
 /**
- * Prisma update fragment that caches a just-validated spec snapshot. Returns an
- * empty object for non-spec results (Standard entries, or a failed check), so a
- * previously-cached snapshot is left untouched and GET /{id}/spec keeps serving
- * the last known-good copy.
+ * Prisma update fragment for a just-validated spec. Caches the snapshot when it
+ * is small enough, and records the spec format on every valid check (a large
+ * OpenAPI doc is valid but not cached, and callers still need its format).
+ * Returns an empty object for non-spec results (Standard entries, or a failed
+ * check), so a previously-cached snapshot is left untouched and GET /{id}/spec
+ * keeps serving the last known-good copy.
  */
 export function specCachePatch(result: {
   spec?: unknown;
-}):
-  | { spec: Prisma.InputJsonValue; specValidatedAt: Date }
-  | Record<never, never> {
-  return result.spec !== undefined
-    ? {
-        spec: result.spec as Prisma.InputJsonValue,
-        specValidatedAt: new Date(),
-      }
-    : {};
+  specFormat?: $Enums.SpecFormat | null;
+}): {
+  spec?: Prisma.InputJsonValue;
+  specValidatedAt?: Date;
+  specFormat?: $Enums.SpecFormat;
+} {
+  return {
+    ...(result.spec !== undefined
+      ? {
+          spec: result.spec as Prisma.InputJsonValue,
+          specValidatedAt: new Date(),
+        }
+      : {}),
+    ...(result.specFormat != null ? { specFormat: result.specFormat } : {}),
+  };
 }
