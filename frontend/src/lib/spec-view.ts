@@ -360,8 +360,10 @@ function discoverySchemas(
   const parts = schema && isObject(schema.properties) ? schema.properties : undefined;
   // An envelope part is an object schema. A plain field that happens to be named
   // input or output (a string, say) means the schema is flat: show it whole.
-  const isPart = (value: unknown): value is JsonObject =>
-    isObject(value) && (value.type === 'object' || isObject(value.properties));
+  // A boolean part (output: false) is an envelope part too; it has nothing to show.
+  const isPart = (value: unknown) =>
+    typeof value === 'boolean' ||
+    (isObject(value) && (value.type === 'object' || isObject(value.properties)));
   const envelope = parts != null && (isPart(parts.input) || isPart(parts.output));
   const input = envelope && isObject(parts.input) ? parts.input : undefined;
   const output = envelope && isObject(parts.output) ? parts.output : undefined;
@@ -369,7 +371,7 @@ function discoverySchemas(
   const directInput = raw.inputSchema !== undefined;
   const directOutput = raw.outputSchema !== undefined;
   return {
-    inputSchema: directInput ? direct(raw.inputSchema) : (input ?? (output ? undefined : schema)),
+    inputSchema: directInput ? direct(raw.inputSchema) : envelope ? input : schema,
     outputSchema: directOutput ? direct(raw.outputSchema) : output,
     inputRoot: directInput ? undefined : schema,
     outputRoot: directOutput ? undefined : schema,

@@ -362,6 +362,19 @@ describe('spec-validation', () => {
       });
     });
 
+    it('accepts a lowercase method that matches the method in the path', async () => {
+      mockFetchOnce({
+        body: JSON.stringify({ items: [{ path: 'POST /x', method: 'post' }] }),
+      });
+      const result = await validateX402Manifest(
+        'https://agent.example/.well-known/x402'
+      );
+      expect(result).toMatchObject({
+        outcome: 'valid',
+        format: 'X402Discovery',
+      });
+    });
+
     it('rejects a discovery entry whose bazaar schema is not valid JSON Schema', async () => {
       mockFetchOnce({
         body: JSON.stringify({
@@ -408,6 +421,8 @@ describe('spec-validation', () => {
       ['a string bazaar schema', { extensions: { bazaar: { schema: 'x' } } }],
       ['a URL with an invalid port', { resource: 'https://a.example:99999/x' }],
       ['a protocol-relative URL', { resource: '//evil.example/x' }],
+      ['a NUL in a URL', { resource: 'https://a.example/x\x00' }],
+      ['a NUL in a path', { path: '/\x00/a' }],
       [
         'a backslash protocol-relative URL',
         { resource: 'GET /\\evil.example/x' },
@@ -424,6 +439,10 @@ describe('spec-validation', () => {
       [
         'a method that differs from the path',
         { path: 'POST /x', method: 'GET' },
+      ],
+      [
+        'two targets with different methods',
+        { resource: 'GET /x', path: 'POST /x' },
       ],
     ])('rejects a discovery entry with %s', async (_label, fields) => {
       mockFetchOnce({

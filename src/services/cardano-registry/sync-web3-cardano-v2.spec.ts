@@ -1,4 +1,4 @@
-import { $Enums } from '@prisma/client';
+import { $Enums, Prisma } from '@prisma/client';
 import { prisma } from '@/utils/db';
 import { healthCheckService, uptimeTracking } from '@/services/health-check';
 import { checkSpecEntry } from '@/services/health-check/spec-entry-check';
@@ -22,11 +22,8 @@ jest.mock('@/services/health-check', () => ({
   },
 }));
 jest.mock('@/services/health-check/spec-entry-check', () => ({
+  ...jest.requireActual('@/services/health-check/spec-entry-check'),
   checkSpecEntry: jest.fn(),
-  specCachePatch: (result: { spec?: unknown }) =>
-    result.spec === undefined
-      ? {}
-      : { spec: result.spec, specValidatedAt: new Date() },
 }));
 jest.mock('@/utils/logger', () => ({ logger: { warn: jest.fn() } }));
 
@@ -89,8 +86,14 @@ describe('syncWeb3CardanoV2RegistryEntry', () => {
       );
       const { create, update } = (prisma.registryEntry.upsert as jest.Mock).mock
         .calls[0][0];
-      expect(create).not.toHaveProperty('spec');
-      expect(update).not.toHaveProperty('spec');
+      // New metadata drops the old snapshot; a failed check caches none.
+      const reset = {
+        spec: Prisma.DbNull,
+        specValidatedAt: null,
+        specFormat: null,
+      };
+      expect(create).toMatchObject(reset);
+      expect(update).toMatchObject(reset);
     }
   );
 

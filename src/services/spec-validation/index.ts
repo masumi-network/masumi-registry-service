@@ -136,7 +136,12 @@ const HTTP_METHODS = [
 const DISCOVERY_PATH_PATTERN = new RegExp(
   `^(?:(?:${HTTP_METHODS.join('|')}) )?\\/(?![/\\\\])\\S*$`
 );
+// Control characters (NUL, DEL, ...): new URL() strips some of them, so the
+// stored target would differ from the one that was checked.
+const hasControlChar = (value: string) =>
+  [...value].some((char) => char <= '\x1f' || char === '\x7f');
 function isDiscoveryTarget(value: string): boolean {
+  if (hasControlChar(value)) return false;
   if (DISCOVERY_PATH_PATTERN.test(value)) return true;
   // new URL() would also accept "https:host" and normalise it.
   // A third slash or a backslash after the scheme is normalised away too.
@@ -171,18 +176,15 @@ const discoveryEntrySchema = z.union([
         entry.resource != null || entry.url != null || entry.path != null,
       'each entry needs resource, url or path'
     )
-    // "POST /x" with method "GET" names two different calls.
-    .refine(
-      (entry) =>
-        entry.method == null ||
-        [entry.resource, entry.url, entry.path].every(
-          (target) =>
-            target == null ||
-            !/^[A-Z]+ /.test(target) ||
-            target.startsWith(`${entry.method} `)
-        ),
-      'method does not match the method in the path'
-    ),
+    // "POST /x" with method "GET" (or with "GET /x" as its other target)
+    // names two different calls.
+    .refine((entry) => {
+      const methods = [entry.resource, entry.url, entry.path]
+        .map((target) => target?.match(/^([A-Z]+) /)?.[1])
+        .concat(entry.method?.toUpperCase())
+        .filter((method) => method != null);
+      return new Set(methods).size <= 1;
+    }, 'method does not match the method in the path'),
 ]);
 const discoveryListSchema = z.array(discoveryEntrySchema).min(1);
 const X402_DISCOVERY_LIST_KEYS = ['resources', 'endpoints', 'items'] as const;

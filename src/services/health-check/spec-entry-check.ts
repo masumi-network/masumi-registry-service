@@ -112,6 +112,7 @@ function isCacheableSpec(spec: unknown): boolean {
  * OpenAPI doc is valid but not cached, and callers still need its format).
  * A valid spec that is too large (spec: null) clears the old snapshot, so
  * GET /{id}/spec never pairs an old document with the new format.
+ * specFormat: null clears the format too (see SPEC_CACHE_RESET).
  * Returns an empty object for non-spec results (Standard entries, or a failed
  * check), so a previously-cached snapshot is left untouched and GET /{id}/spec
  * keeps serving the last known-good copy.
@@ -122,7 +123,7 @@ export function specCachePatch(result: {
 }): {
   spec?: Prisma.InputJsonValue | typeof Prisma.DbNull;
   specValidatedAt?: Date | null;
-  specFormat?: $Enums.SpecFormat;
+  specFormat?: $Enums.SpecFormat | null;
 } {
   return {
     ...(result.spec === null
@@ -133,6 +134,14 @@ export function specCachePatch(result: {
             specValidatedAt: new Date(),
           }
         : {}),
-    ...(result.specFormat != null ? { specFormat: result.specFormat } : {}),
+    ...(result.specFormat !== undefined
+      ? { specFormat: result.specFormat }
+      : {}),
   };
 }
+
+// Clears the cached spec, its timestamp and its format. The registry sync
+// uses it when an entry's metadata changes: the type or spec URL may differ
+// now, so the old snapshot no longer describes the entry. The health loop
+// validates the new spec and fills the cache again.
+export const SPEC_CACHE_RESET = { spec: null, specFormat: null } as const;

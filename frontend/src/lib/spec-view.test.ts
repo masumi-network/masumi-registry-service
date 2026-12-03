@@ -138,13 +138,26 @@ describe('readX402 discovery JSON', () => {
           resource: 'https://a/r',
           outputSchema: false,
           extensions: {
-            bazaar: { schema: { properties: { output: { type: 'string' } } } },
+            bazaar: { schema: { properties: { output: { type: 'object' } } } },
           },
         },
       ],
     };
     const [resource] = readX402(spec, 'X402Discovery')?.resources ?? [];
     assert.equal(resource?.outputSchema, undefined);
+  });
+
+  it('does not show a Bazaar envelope with a boolean output as input', () => {
+    const spec = {
+      items: [
+        {
+          resource: 'https://a/r',
+          extensions: { bazaar: { schema: { properties: { output: false } } } },
+        },
+      ],
+    };
+    const [resource] = readX402(spec, 'X402Discovery')?.resources ?? [];
+    assert.equal(resource?.inputSchema, undefined);
   });
 });
 
