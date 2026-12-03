@@ -5,7 +5,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import type { RegistryEntry } from '@/lib/api/generated';
 import type { Network } from '@/lib/agent-filters';
 import { classifyAuthError } from '@/lib/auth/errors';
-import { SPEC_NAMES, specUrl } from '@/lib/health-reason';
+import { SPEC_FORMAT_NAMES, SPEC_NAMES, specUrl } from '@/lib/health-reason';
 import { useAgentSpec } from '@/lib/queries/useAgentSpec';
 import {
   describeSchema,
@@ -273,6 +273,7 @@ function X402Spec({ view }: { view: X402View }) {
               summary={
                 <span className="inline-flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
                   {resource.type && <Badge className="uppercase">{resource.type}</Badge>}
+                  {resource.method && <Badge className="uppercase">{resource.method}</Badge>}
                   <code className="font-mono text-xs wrap-break-word">{resource.resource}</code>
                 </span>
               }
@@ -281,15 +282,21 @@ function X402Spec({ view }: { view: X402View }) {
               {resource.mimeType && (
                 <p className="text-xs text-muted-foreground">Responds with {resource.mimeType}</p>
               )}
-              {/* Each embedded schema is its own JSON Schema document, so it is its own root. */}
+              {/* An embedded schema is its own root, unless it was split out of a Bazaar wrapper. */}
               {resource.inputSchema && (
                 <Block title="Input">
-                  <SchemaView root={resource.inputSchema} schema={resource.inputSchema} />
+                  <SchemaView
+                    root={resource.inputRoot ?? resource.inputSchema}
+                    schema={resource.inputSchema}
+                  />
                 </Block>
               )}
               {resource.outputSchema && (
                 <Block title="Output">
-                  <SchemaView root={resource.outputSchema} schema={resource.outputSchema} />
+                  <SchemaView
+                    root={resource.outputRoot ?? resource.outputSchema}
+                    schema={resource.outputSchema}
+                  />
                 </Block>
               )}
             </Disclosure>
@@ -388,10 +395,12 @@ function SourceNote({ children, url }: { children: string; url: string | null })
 function SpecBody({
   type,
   spec,
+  format,
   url,
 }: {
   type: keyof typeof SPEC_NAMES;
   spec: unknown;
+  format: RegistryEntry['specFormat'];
   url: string | null;
 }) {
   const unreadable = (
@@ -402,7 +411,7 @@ function SpecBody({
     return view ? <OpenApiSpec view={view} /> : unreadable;
   }
   if (type === 'X402') {
-    const view = readX402(spec);
+    const view = readX402(spec, format);
     return view ? <X402Spec view={view} /> : unreadable;
   }
   const view = readAgentCard(spec);
@@ -416,6 +425,9 @@ export function AgentSpecViewer({ agent, network }: { agent: RegistryEntry; netw
   if (agent.type === 'Standard') return null;
   const url = specUrl(agent);
   const validatedAt = query.data?.specValidatedAt;
+  // The format of the validated spec, so an x402 discovery JSON is named apart
+  // from a Masumi x402 manifest. Falls back to the list entry before the spec loads.
+  const format = query.data?.specFormat ?? agent.specFormat;
 
   return (
     <DetailSection
@@ -423,7 +435,7 @@ export function AgentSpecViewer({ agent, network }: { agent: RegistryEntry; netw
       title="Agent spec"
       description={
         <>
-          {SPEC_NAMES[agent.type]}
+          {format ? SPEC_FORMAT_NAMES[format] : SPEC_NAMES[agent.type]}
           {validatedAt && (
             <>
               , validated <RelativeTime date={validatedAt} />
@@ -452,7 +464,12 @@ export function AgentSpecViewer({ agent, network }: { agent: RegistryEntry; netw
           check, and only for specs up to 256 KB.
         </SourceNote>
       ) : (
-        <SpecBody type={agent.type} spec={query.data.spec} url={url} />
+        <SpecBody
+          type={agent.type}
+          spec={query.data.spec}
+          format={query.data.specFormat}
+          url={url}
+        />
       )}
     </DetailSection>
   );

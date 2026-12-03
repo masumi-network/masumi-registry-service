@@ -326,11 +326,15 @@ export function readOpenApi(spec: unknown): OpenApiView | null {
 
 interface X402Resource {
   resource: string;
+  method?: string;
   type?: string;
   description?: string;
   mimeType?: string;
   inputSchema?: JsonObject;
   outputSchema?: JsonObject;
+  /** Documents that `$ref`s in inputSchema / outputSchema resolve against, when not the schema itself. */
+  inputRoot?: JsonObject;
+  outputRoot?: JsonObject;
 }
 
 export interface X402View {
@@ -338,9 +342,87 @@ export interface X402View {
   resources: X402Resource[];
 }
 
-/** Null when the manifest is not the shape the registry validated (docs/x402-agent-manifest.md). */
-export function readX402(spec: unknown): X402View | null {
-  if (!isObject(spec) || !Array.isArray(spec.resources)) return null;
+const DISCOVERY_LIST_KEYS = ['resources', 'endpoints', 'items'] as const;
+
+/** The JSON Schema an x402 Bazaar entry carries at extensions.bazaar.schema. */
+// Request and response schemas of a discovery entry. A direct inputSchema / outputSchema
+// wins whenever it is present; a boolean one (true / false) has no fields to show, so
+// it shows nothing rather than the Bazaar fallback. Otherwise the Bazaar extension is
+// used: it wraps both in one schema as properties.input and properties.output (a
+// schema without those reads as the input), and its `$ref`s resolve against that
+// wrapper, so the wrapper is returned as the root.
+function discoverySchemas(
+  raw: JsonObject,
+): Pick<X402Resource, 'inputSchema' | 'outputSchema' | 'inputRoot' | 'outputRoot'> {
+  const extensions = isObject(raw.extensions) ? raw.extensions : undefined;
+  const bazaar = extensions && isObject(extensions.bazaar) ? extensions.bazaar : undefined;
+  const schema = bazaar && isObject(bazaar.schema) ? bazaar.schema : undefined;
+  const parts = schema && isObject(schema.properties) ? schema.properties : undefined;
+  // An envelope part is an object schema, or a boolean (output: false). A plain
+  // field that happens to be named input or output (a string, say) means the
+  // schema is flat: show it whole. With other fields next to them
+  // ({ prompt, output: {...} }), only an object input part makes an envelope.
+  const isObjectPart = (value: unknown) =>
+    isObject(value) && (value.type === 'object' || isObject(value.properties));
+  const isPart = (value: unknown) => typeof value === 'boolean' || isObjectPart(value);
+  const onlyParts =
+    parts != null && Object.keys(parts).every((key) => key === 'input' || key === 'output');
+  const envelope =
+    parts != null &&
+    (onlyParts ? isPart(parts.input) || isPart(parts.output) : isObjectPart(parts.input));
+  const input = envelope && isObject(parts.input) ? parts.input : undefined;
+  const output = envelope && isObject(parts.output) ? parts.output : undefined;
+  const direct = (value: unknown) => (isObject(value) ? value : undefined);
+  const directInput = raw.inputSchema !== undefined;
+  const directOutput = raw.outputSchema !== undefined;
+  return {
+    inputSchema: directInput ? direct(raw.inputSchema) : envelope ? input : schema,
+    outputSchema: directOutput ? direct(raw.outputSchema) : output,
+    inputRoot: directInput ? undefined : schema,
+    outputRoot: directOutput ? undefined : schema,
+  };
+}
+
+/**
+ * Plain x402 discovery JSON (/.well-known/x402 or the x402 Bazaar shape): a list under
+ * resources, endpoints or items, where each entry is a URL or path string, or an object
+ * that names it by resource, url or path.
+ */
+function readX402Discovery(spec: JsonObject): X402View | null {
+  const key = DISCOVERY_LIST_KEYS.find((name) => Array.isArray(spec[name]));
+  const list = key ? (spec[key] as unknown[]) : [];
+  const resources = list.flatMap((raw): X402Resource[] => {
+    if (typeof raw === 'string') return raw ? [{ resource: raw }] : [];
+    if (!isObject(raw)) return [];
+    const resource = text(raw.resource) ?? text(raw.url) ?? text(raw.path);
+    if (!resource) return [];
+    // { resource: URL, path: "POST /x" }: the method sits on another target.
+    const methodOf = (target: unknown) => text(target)?.match(/^([A-Z]+) /)?.[1];
+    const prefix = methodOf(raw.resource) ?? methodOf(raw.url) ?? methodOf(raw.path);
+    return [
+      {
+        resource,
+        method: text(raw.method) ?? (methodOf(resource) ? undefined : prefix),
+        type: text(raw.type),
+        description: text(raw.description),
+        mimeType: text(raw.mimeType),
+        ...discoverySchemas(raw),
+      },
+    ];
+  });
+  if (resources.length === 0) return null;
+  const version = spec.x402Version ?? spec.version;
+  return { x402Version: typeof version === 'number' ? version : undefined, resources };
+}
+
+/**
+ * Null when the spec is neither shape the registry validates: a Masumi x402 manifest, or
+ * (when `format` is X402Discovery) a plain x402 discovery JSON.
+ */
+export function readX402(spec: unknown, format?: string | null): X402View | null {
+  if (!isObject(spec)) return null;
+  if (format === 'X402Discovery') return readX402Discovery(spec);
+  if (!Array.isArray(spec.resources)) return null;
   const resources = spec.resources.flatMap((raw) => {
     const resource = isObject(raw) ? text(raw.resource) : undefined;
     if (!isObject(raw) || !resource) return [];

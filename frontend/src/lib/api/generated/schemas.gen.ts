@@ -329,6 +329,18 @@ export const PaymentInformationSchema = {
             type: 'string',
             nullable: true
         },
+        specFormat: {
+            type: 'string',
+            nullable: true,
+            enum: [
+                'OpenApi',
+                'X402Manifest',
+                'X402Discovery',
+                'A2AAgentCard',
+                null
+            ],
+            description: 'Format of the last valid spec: OpenApi, X402Manifest (Masumi x402 resource manifest), X402Discovery (plain x402 discovery JSON such as /.well-known/x402) or A2AAgentCard. Null for Standard entries and before the first successful validation.'
+        },
         A2A: {
             type: 'object',
             nullable: true,
@@ -441,6 +453,7 @@ export const PaymentInformationSchema = {
         'apiBaseUrl',
         'openApiSpecUrl',
         'x402ResourcesUrl',
+        'specFormat',
         'A2A',
         'authorName',
         'authorOrganization',
@@ -517,6 +530,18 @@ export const RegistryEntrySchema = {
         x402ResourcesUrl: {
             type: 'string',
             nullable: true
+        },
+        specFormat: {
+            type: 'string',
+            nullable: true,
+            enum: [
+                'OpenApi',
+                'X402Manifest',
+                'X402Discovery',
+                'A2AAgentCard',
+                null
+            ],
+            description: 'Format of the last valid spec: OpenApi, X402Manifest (Masumi x402 resource manifest), X402Discovery (plain x402 discovery JSON such as /.well-known/x402) or A2AAgentCard. Null for Standard entries and before the first successful validation.'
         },
         authorName: {
             type: 'string',
@@ -960,6 +985,7 @@ export const RegistryEntrySchema = {
         'apiBaseUrl',
         'openApiSpecUrl',
         'x402ResourcesUrl',
+        'specFormat',
         'authorName',
         'authorOrganization',
         'authorContactEmail',
@@ -1257,6 +1283,17 @@ export const RegistryEntrySpecSchema = {
             nullable: true,
             format: 'date-time'
         },
+        specFormat: {
+            type: 'string',
+            nullable: true,
+            enum: [
+                'OpenApi',
+                'X402Manifest',
+                'X402Discovery',
+                'A2AAgentCard',
+                null
+            ]
+        },
         spec: {
             nullable: true
         }
@@ -1265,7 +1302,8 @@ export const RegistryEntrySpecSchema = {
         'agentIdentifier',
         'type',
         'status',
-        'specValidatedAt'
+        'specValidatedAt',
+        'specFormat'
     ]
 } as const;
 

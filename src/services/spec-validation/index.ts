@@ -1,4 +1,6 @@
 import Ajv2020 from 'ajv/dist/2020.js';
+import AjvDraft07 from 'ajv';
+import { $Enums } from '@prisma/client';
 import { parse as parseYaml } from 'yaml';
 import { z } from '@/utils/zod-openapi';
 import { logger } from '@/utils/logger';
@@ -21,7 +23,7 @@ export type SpecKind = 'openapi' | 'x402' | 'a2a';
 // `invalid`     — reachable but not a valid spec (-> Invalid)
 // `unreachable` — network error / SSRF rejection / timeout (-> Offline)
 export type SpecValidationOutcome =
-  | { outcome: 'valid'; spec: unknown }
+  | { outcome: 'valid'; spec: unknown; format: $Enums.SpecFormat }
   | { outcome: 'invalid'; reason: string }
   | { outcome: 'unreachable'; reason: string };
 
@@ -29,7 +31,7 @@ export type SpecValidationOutcome =
 // structurally (openapi + info{title,version} + at least one of paths /
 // components / webhooks) and accepts JSON or YAML. x402 manifests are validated
 // structurally AND each embedded input/output schema is checked against the JSON
-// Schema 2020-12 dialect (ajv). External $refs are never dereferenced, so there
+// Schema dialect it declares (2020-12 by default, or draft-07) with ajv. External $refs are never dereferenced, so there
 // is no $ref-based SSRF channel. (Full OpenAPI conformance — every embedded
 // Operation/Schema object — would need a dedicated 3.1 parser such as
 // @readme/openapi-parser, which is not installed here.)
@@ -39,6 +41,37 @@ const jsonObjectSchema = z.record(z.string(), z.unknown());
 // carry annotation keywords ajv does not recognise; validateSchema still rejects
 // anything that violates the 2020-12 meta-schema.
 const ajv2020 = new Ajv2020({ strict: false });
+// x402 sellers often publish draft-07 schemas (the x402 Bazaar extension does).
+const ajvDraft07 = new AjvDraft07({ strict: false });
+const DRAFT_07_IDS = new Set([
+  'http://json-schema.org/draft-07/schema#',
+  'http://json-schema.org/draft-07/schema',
+]);
+const DRAFT_2020_12_IDS = new Set([
+  'https://json-schema.org/draft/2020-12/schema',
+  'https://json-schema.org/draft/2020-12/schema#',
+]);
+
+// True when `schema` is a valid JSON Schema for the dialect it declares:
+// 2020-12 when `$schema` is absent or 2020-12, draft-07 when it says draft-07.
+// Any other declared dialect is rejected. ajv throws (it does not return
+// false) on a `$schema` it does not know, so that path is caught here and the
+// entry is marked invalid instead of failing the whole health-check item.
+function isValidJsonSchema(schema: Record<string, unknown>): boolean {
+  const declared = schema.$schema;
+  let validator: Ajv2020 | AjvDraft07;
+  if (declared === undefined) validator = ajv2020;
+  else if (typeof declared !== 'string') return false;
+  else if (DRAFT_07_IDS.has(declared)) validator = ajvDraft07;
+  // ajv treats an empty `$schema` as absent, so only known IDs pass here.
+  else if (DRAFT_2020_12_IDS.has(declared)) validator = ajv2020;
+  else return false;
+  try {
+    return validator.validateSchema(schema) === true;
+  } catch {
+    return false;
+  }
+}
 
 const openApiDocumentSchema = z
   .object({
@@ -81,6 +114,162 @@ const x402ManifestSchema = z.object({
     )
     .min(1),
 });
+
+// Plain x402 discovery JSON, as sellers publish it at /.well-known/x402 or as
+// the x402 Bazaar lists it. It is a different format from the Masumi manifest
+// above, so the registry records it as SpecFormat.X402Discovery. The list sits
+// under `resources`, `endpoints` or `items`. Each entry is a URL or path string
+// ("https://...", "/path" or "GET /path"), or an object that names the
+// resource by `resource`, `url` or `path`. Price data (`accepts`) and the rest
+// stay as the seller wrote them; the registry does not price from this file.
+// A path ("/x") or an HTTP method plus path ("GET /x"). "//host" and "/\\host"
+// are protocol-relative URLs that point at another host, so they are not paths.
+const HTTP_METHODS = [
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'HEAD',
+  'OPTIONS',
+] as const;
+const DISCOVERY_PATH_PATTERN = new RegExp(
+  `^(?:(?:${HTTP_METHODS.join('|')}) )?\\/(?![/\\\\])\\S*$`
+);
+// Control characters (NUL, DEL, ...): new URL() strips some of them, so the
+// stored target would differ from the one that was checked.
+const hasControlChar = (value: string) =>
+  [...value].some((char) => char <= '\x1f' || char === '\x7f');
+function isDiscoveryTarget(value: string): boolean {
+  if (hasControlChar(value)) return false;
+  if (DISCOVERY_PATH_PATTERN.test(value)) return true;
+  // new URL() would also accept "https:host" and normalise it.
+  // A third slash or a backslash after the scheme is normalised away too.
+  if (/\s/.test(value) || !/^https?:\/\/[^/\\]/i.test(value)) return false;
+  try {
+    const { protocol } = new URL(value);
+    return protocol === 'https:' || protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+const discoveryTargetSchema = z
+  .string()
+  .refine(
+    isDiscoveryTarget,
+    'resource must be an http(s) URL, a /path or "METHOD /path"'
+  );
+const discoveryEntrySchema = z.union([
+  discoveryTargetSchema,
+  z
+    .object({
+      resource: discoveryTargetSchema.optional(),
+      url: discoveryTargetSchema.optional(),
+      path: discoveryTargetSchema.optional(),
+      // Free text: real sellers write values such as "GET-or-POST".
+      method: z.string().optional(),
+      accepts: z.array(jsonObjectSchema).optional(),
+    })
+    .passthrough()
+    .refine(
+      (entry) =>
+        entry.resource != null || entry.url != null || entry.path != null,
+      'each entry needs resource, url or path'
+    )
+    // "POST /x" with method "GET" (or with "GET /x" as its other target)
+    // names two different calls.
+    .refine((entry) => {
+      const methods = [entry.resource, entry.url, entry.path]
+        .map((target) => target?.match(/^([A-Z]+) /)?.[1])
+        .concat(entry.method?.toUpperCase())
+        .filter((method) => method != null);
+      return new Set(methods).size <= 1;
+    }, 'method does not match the method in the path'),
+]);
+const X402_DISCOVERY_LIST_KEYS = ['resources', 'endpoints', 'items'] as const;
+
+function discoveryEntries(doc: unknown): unknown[] | null {
+  if (doc == null || typeof doc !== 'object' || Array.isArray(doc)) return null;
+  for (const key of X402_DISCOVERY_LIST_KEYS) {
+    const list = (doc as Record<string, unknown>)[key];
+    if (Array.isArray(list)) return list;
+  }
+  return null;
+}
+
+// JSON Schemas a discovery entry can carry: the Bazaar extension's
+// extensions.bazaar.schema, and inputSchema / outputSchema as in the manifest.
+// Returns [label, value] for each one that is present, whatever its type.
+function discoverySchemasOf(entry: unknown): [string, unknown][] {
+  if (entry == null || typeof entry !== 'object') return [];
+  const record = entry as Record<string, unknown>;
+  const found: [string, unknown][] = [];
+  for (const key of ['inputSchema', 'outputSchema']) {
+    if (record[key] !== undefined) found.push([key, record[key]]);
+  }
+  const extensions = record.extensions;
+  if (extensions != null && typeof extensions === 'object') {
+    const bazaar = (extensions as Record<string, unknown>).bazaar;
+    if (bazaar != null && typeof bazaar === 'object') {
+      const schema = (bazaar as Record<string, unknown>).schema;
+      if (schema !== undefined)
+        found.push(['extensions.bazaar.schema', schema]);
+    }
+  }
+  return found;
+}
+
+// true and false are valid JSON Schemas too (match anything / nothing).
+function isJsonSchemaObject(value: unknown): boolean {
+  if (typeof value === 'boolean') return true;
+  return (
+    value != null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    isValidJsonSchema(value as Record<string, unknown>)
+  );
+}
+
+// True when the document carries fields that only discovery JSON uses: a list
+// under `endpoints` / `items`, string entries, or entries with price data
+// (`accepts`), extensions, an HTTP method, or a `url` / `path` target. Such a
+// document is never read as a manifest.
+function hasDiscoveryMarkers(doc: unknown): boolean {
+  const list = discoveryEntries(doc);
+  if (list == null) return false;
+  if (!Array.isArray((doc as Record<string, unknown>).resources)) return true;
+  return list.some(
+    (entry) =>
+      typeof entry === 'string' ||
+      (entry != null &&
+        typeof entry === 'object' &&
+        ['accepts', 'extensions', 'method', 'url', 'path'].some(
+          (key) => key in entry
+        ))
+  );
+}
+
+function validateX402Discovery(doc: unknown): string | null {
+  const list = discoveryEntries(doc);
+  if (list == null) {
+    return `no ${X402_DISCOVERY_LIST_KEYS.join(' / ')} list`;
+  }
+  if (list.length === 0) return 'the list is empty';
+  // One entry at a time: stop at the first bad entry instead of building an
+  // error for every entry of a large document.
+  for (const entry of list) {
+    const result = discoveryEntrySchema.safeParse(entry);
+    if (!result.success) return result.error.issues[0]?.message ?? 'unknown';
+  }
+  for (const [index, entry] of list.entries()) {
+    for (const [label, schema] of discoverySchemasOf(entry)) {
+      if (!isJsonSchemaObject(schema)) {
+        return `entry ${index} ${label} is not a valid JSON Schema`;
+      }
+    }
+  }
+  return null;
+}
 
 type FetchResult =
   | { ok: true; body: string }
@@ -188,10 +377,16 @@ export async function validateOpenApiSpec(
       reason: `not a valid OpenAPI document: ${result.error.issues[0]?.message ?? 'unknown'}`,
     };
   }
-  return { outcome: 'valid', spec: parsed };
+  return { outcome: 'valid', spec: parsed, format: $Enums.SpecFormat.OpenApi };
 }
 
-/** Fetch + structurally validate an x402 resource manifest. */
+/**
+ * Fetch + validate an x402 spec. A document with discovery-only fields (see
+ * hasDiscoveryMarkers) is validated as x402 discovery JSON
+ * (SpecFormat.X402Discovery). Any other document is tried as a Masumi resource
+ * manifest first (SpecFormat.X402Manifest), then as discovery JSON, so callers
+ * can tell the two formats apart.
+ */
 export async function validateX402Manifest(
   url: string
 ): Promise<SpecValidationOutcome> {
@@ -211,18 +406,41 @@ export async function validateX402Manifest(
       reason: `manifest is not JSON: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
+  if (hasDiscoveryMarkers(parsed)) {
+    const discoveryError = validateX402Discovery(parsed);
+    return discoveryError == null
+      ? {
+          outcome: 'valid',
+          spec: parsed,
+          format: $Enums.SpecFormat.X402Discovery,
+        }
+      : {
+          outcome: 'invalid',
+          reason: `not a valid x402 discovery document (${discoveryError})`,
+        };
+  }
   const result = x402ManifestSchema.safeParse(parsed);
   if (!result.success) {
+    const discoveryError = validateX402Discovery(parsed);
+    if (discoveryError == null) {
+      return {
+        outcome: 'valid',
+        spec: parsed,
+        format: $Enums.SpecFormat.X402Discovery,
+      };
+    }
     return {
       outcome: 'invalid',
-      reason: `manifest shape invalid: ${result.error.issues[0]?.message ?? 'unknown'}`,
+      reason:
+        `not a Masumi x402 manifest (${result.error.issues[0]?.message ?? 'unknown'}) ` +
+        `and not an x402 discovery document (${discoveryError})`,
     };
   }
-  // Each embedded input/output schema must be a valid JSON Schema 2020-12 doc.
+  // Each embedded input/output schema must be a valid JSON Schema.
   for (const [index, resource] of result.data.resources.entries()) {
     for (const key of ['inputSchema', 'outputSchema'] as const) {
       const schema = resource[key];
-      if (schema != null && !ajv2020.validateSchema(schema)) {
+      if (schema != null && !isValidJsonSchema(schema)) {
         return {
           outcome: 'invalid',
           reason: `resources[${index}].${key} is not a valid JSON Schema`,
@@ -230,7 +448,11 @@ export async function validateX402Manifest(
       }
     }
   }
-  return { outcome: 'valid', spec: parsed };
+  return {
+    outcome: 'valid',
+    spec: parsed,
+    format: $Enums.SpecFormat.X402Manifest,
+  };
 }
 
 export async function validateAgentCard(
@@ -281,7 +503,11 @@ export async function validateAgentCard(
       reason: `agent card does not support declared protocol version(s): ${missingVersions.join(', ')}`,
     };
   }
-  return { outcome: 'valid', spec: parsed };
+  return {
+    outcome: 'valid',
+    spec: parsed,
+    format: $Enums.SpecFormat.A2AAgentCard,
+  };
 }
 
 /** Validate whichever spec kind an entry advertises. */

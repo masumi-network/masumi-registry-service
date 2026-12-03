@@ -8,6 +8,10 @@ import { prisma } from '@/utils/db';
 import { z } from '@/utils/zod-openapi';
 import { metadataStringConvert } from '@/utils/metadata-string-convert';
 import { healthCheckService, uptimeTracking } from '@/services/health-check';
+import {
+  specCachePatch,
+  SPEC_CACHE_RESET,
+} from '@/services/health-check/spec-entry-check';
 import { logger } from '@/utils/logger';
 import { DEFAULTS } from '@/utils/config';
 import { getBlockfrostInstance } from '@/utils/blockfrost';
@@ -104,6 +108,9 @@ async function syncWeb3CardanoRegistryEntry(params: {
   )!;
   const sharedQuery = {
     status: status,
+    // New metadata: the type or spec URL may have changed, so drop the old
+    // snapshot. The health loop validates the new spec and caches it.
+    ...specCachePatch(SPEC_CACHE_RESET),
     name: metadataStringConvert(parsedMetadata.data.name)!,
     description: metadataStringConvert(parsedMetadata.data.description),
     type: registryEntryTypeFromOnChain(parsedMetadata.data.type),
