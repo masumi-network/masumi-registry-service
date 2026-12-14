@@ -140,6 +140,8 @@ Blockfrost is an API Service that allows the Masumi Registry Service to interact
 
 To use a Blockfrost-compatible provider such as Iagon Insight instead, set `BLOCKFROST_BASE_URL_PREPROD` / `BLOCKFROST_BASE_URL_MAINNET` to its full API root and set the matching `BLOCKFROST_CUSTOM_KEY_PREPROD` or `BLOCKFROST_CUSTOM_KEY_MAINNET` (see [configuration](docs/configuration.md#blockchain-data-provider)).
 
+To read a network through Koios instead, set `CARDANO_PROVIDER_PREPROD=koios` / `CARDANO_PROVIDER_MAINNET=koios` (see [Koios](docs/configuration.md#koios-opt-in)).
+
 Blockfrost is free for one project and allows **50,000 Requests a Day**, which is sufficient for testing. If switching to **Mainnet**, you may need to upgrade your plan.
 
 ### Installing PostgreSQL Database

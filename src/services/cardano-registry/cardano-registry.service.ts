@@ -15,6 +15,8 @@ import {
 import { logger } from '@/utils/logger';
 import { DEFAULTS } from '@/utils/config';
 import { getBlockfrostInstance } from '@/utils/blockfrost';
+import { getCardanoProviderName } from '@/utils/chain-provider';
+import { getKoiosClient } from '@/utils/koios/client';
 import { isV2Policy } from '@/utils/agent-version';
 import {
   INBOX_REGISTRY_METADATA_TYPES,
@@ -34,6 +36,7 @@ import {
   getScriptsRedeemers,
   ScriptRedeemersResponse,
 } from './registry-sync-blockfrost';
+import { syncRegistrySourceKoios } from './registry-sync-koios';
 
 export { registryEntryTypeFromOnChain } from './registry-sync-metadata';
 export { updateHealthCheck } from './registry-health-check-job';
@@ -351,6 +354,16 @@ export async function updateLatestCardanoRegistryEntries() {
     await Promise.all(
       sources.map(async (source) => {
         try {
+          if (getCardanoProviderName(source.network) === 'koios') {
+            await syncRegistrySourceKoios({
+              source,
+              client: getKoiosClient(source.network),
+              onMinted: (asset, onchainMetadata) =>
+                syncMintedAsset({ source, asset, onchainMetadata }),
+              onBurned: (asset) => markAssetDeregistered({ source, asset }),
+            });
+            return;
+          }
           // Reuse cached BlockFrostAPI instance to prevent memory leaks
           const blockfrost = getBlockfrostInstance(
             source.network,
