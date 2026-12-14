@@ -180,6 +180,8 @@ try {
 
 ## Formatting Standards
 
+The pre-commit hook runs lint-staged for staged backend files, the Prisma schema and affected frontend work. For manual checks, target the changed files in their workspace.
+
 ```json
 {
   "semi": true,
