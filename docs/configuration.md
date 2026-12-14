@@ -39,10 +39,8 @@ Switching provider needs no migration. Cursors are kept apart: Koios purchase cu
 Limits to know before enabling it:
 
 - First sync from a `koios:` cursor of zero scans the whole policy. It is paged, but the public Koios endpoints are rate limited, so use a key or a self-hosted instance for mainnet.
-- The registry scan is stateless by creation time with a 10 minute lookback. A burned and then re-minted asset name is not picked up again by the incremental scan.
-- Agent minter checks need the asset's first mint. Koios only reports the latest mint transaction, so an asset minted more than once has no minter and its withdrawals are not attributed through it (fail closed).
+- The registry scan uses a 10 minute lookback and rechecks assets with multiple mints. The indexer uses `asset_history` to identify the first positive mint. It leaves attribution empty if two earliest mints share a timestamp.
 - Registry metadata is read as CIP-25 (label 721) only. CIP-68 assets are not parsed on this path.
-- Koios gives the datum as JSON, not CBOR. Integers above 2^53 in a datum would lose precision; none of the fields read are that large.
 - A failed-phase-2 withdrawal whose spent input Koios does not return is skipped instead of recorded as unattributed.
 - Reference-script spends were not tested against live Koios. The indexer matches the script by the spent input's payment credential.
 

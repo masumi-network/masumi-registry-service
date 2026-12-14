@@ -9,7 +9,7 @@ describe('Koios client', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     global.fetch = fetchMock;
-    fetchMock.mockResolvedValue({ ok: true, json: async () => [] });
+    fetchMock.mockResolvedValue({ ok: true, text: async () => '[]' });
   });
 
   it('sends the API key as a bearer token and query params on the URL', async () => {
@@ -27,6 +27,16 @@ describe('Koios client', () => {
     expect(init.method).toBe('POST');
     expect(init.headers.authorization).toBe('Bearer secret-token');
     expect(init.body).toBe('{"a":1}');
+  });
+
+  it('preserves Plutus integers beyond safe number precision', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      text: async () => '[{"int":9007199254740993}]',
+    });
+    await expect(
+      createKoiosClient({ baseUrl: 'https://example.com' }).get('tx_info')
+    ).resolves.toEqual([{ int: 9007199254740993n }]);
   });
 
   it('sends no authorization header without a key', async () => {

@@ -118,7 +118,7 @@ describe('syncRegistrySourceKoios', () => {
 
     expect(get.mock.calls[0][1]).toMatchObject({
       _asset_policy: POLICY,
-      creation_time: 'gte.1699999900',
+      or: '(creation_time.gte.1699999900,mint_cnt.gt.1)',
     });
     expect(onMinted).toHaveBeenCalledWith(`${POLICY}aa`, null);
     expect(mockRegistrySourceUpdate).toHaveBeenCalledWith({
@@ -140,7 +140,9 @@ describe('syncRegistrySourceKoios', () => {
       onBurned,
     });
 
-    expect(get.mock.calls[0][1]).toMatchObject({ creation_time: 'gte.0' });
+    expect(get.mock.calls[0][1]).toMatchObject({
+      or: '(creation_time.gte.0,mint_cnt.gt.1)',
+    });
     expect(mockRegistrySourceUpdate).not.toHaveBeenCalled();
   });
 

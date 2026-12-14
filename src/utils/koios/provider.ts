@@ -41,7 +41,7 @@ type KoiosAssetInfo = { minting_tx_hash: string | null; mint_cnt: number };
 const TX_INFO_FLAGS = {
   _inputs: true,
   _metadata: false,
-  _assets: false,
+  _assets: true,
   _withdrawals: false,
   _certs: false,
   _scripts: true,
@@ -87,24 +87,37 @@ export function createKoiosChainProvider(client: KoiosClient): ChainProvider {
   const txInfoCache = new Map<string, KoiosTxInfo>();
 
   async function txInfos(txHashes: string[]): Promise<KoiosTxInfo[]> {
-    const missing = txHashes.filter((hash) => !txInfoCache.has(hash));
+    // Preserve this page even if another lookup evicts entries during the request.
+    const page = new Map<string, KoiosTxInfo>();
+    for (const hash of txHashes) {
+      const cached = txInfoCache.get(hash);
+      if (cached) page.set(hash, cached);
+    }
+    const missing = txHashes.filter((hash) => !page.has(hash));
     if (missing.length > 0) {
       const fetched = await client.post<KoiosTxInfo[]>('tx_info', {
         _tx_hashes: missing,
         ...TX_INFO_FLAGS,
       });
-      if (txInfoCache.size + fetched.length > MAX_CACHED_TXS) {
+      if (txInfoCache.size + fetched.length > MAX_CACHED_TXS)
         txInfoCache.clear();
+      for (const info of fetched) {
+        if (!missing.includes(info.tx_hash))
+          throw new Error('Unexpected Koios transaction');
+        page.set(info.tx_hash, info);
+        txInfoCache.set(info.tx_hash, info);
       }
-      for (const info of fetched) txInfoCache.set(info.tx_hash, info);
     }
-    return txHashes.flatMap((hash) => txInfoCache.get(hash) ?? []);
+    // A lagging tx_info replica must not advance the purchase cursor.
+    return txHashes.map((hash) => {
+      const info = page.get(hash);
+      if (!info) throw new Error(`Koios has no tx ${hash}`);
+      return info;
+    });
   }
 
   async function txInfo(txHash: string): Promise<KoiosTxInfo> {
-    const [info] = await txInfos([txHash]);
-    if (info == null) throw new Error(`Koios has no tx ${txHash}`);
-    return info;
+    return (await txInfos([txHash]))[0];
   }
 
   return {
@@ -178,10 +191,25 @@ export function createKoiosChainProvider(client: KoiosClient): ChainProvider {
       const [info] = await client.post<KoiosAssetInfo[]>('asset_info', {
         _asset_list: [parts],
       });
-      // Koios names the latest mint, so only a once-minted asset has a known
-      // first mint.
-      if (info == null || info.mint_cnt !== 1) return null;
-      return info.minting_tx_hash;
+      if (!info) return null;
+      if (info.mint_cnt === 1) return info.minting_tx_hash;
+      const [history] = await client.get<
+        {
+          minting_txs: {
+            tx_hash: string;
+            quantity: string;
+            block_time: number;
+          }[];
+        }[]
+      >('asset_history', { _asset_policy: parts[0], _asset_name: parts[1] });
+      const mints = (history?.minting_txs ?? [])
+        .filter((t) => BigInt(t.quantity) > 0n)
+        .sort((a, b) => a.block_time - b.block_time);
+      if (!mints.length || mints.length !== info.mint_cnt)
+        throw new Error('Incomplete Koios mint history');
+      // Block timestamps cannot distinguish two mints in the same block.
+      if (mints[1]?.block_time === mints[0].block_time) return null;
+      return mints[0].tx_hash;
     },
 
     async assetHolderAddress(assetId) {

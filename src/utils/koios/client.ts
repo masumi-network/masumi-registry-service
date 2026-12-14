@@ -44,12 +44,27 @@ export function createKoiosClient(params: {
       headers.authorization = `Bearer ${params.apiKey}`;
     const response = await fetch(url, {
       method,
+      redirect: 'error',
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) throw new KoiosRequestError(response.status, path);
-    return (await response.json()) as T;
+    // Node 22 supplies the original JSON token before numeric rounding.
+    return JSON.parse(
+      await response.text(),
+      (key: string, value: unknown, context?: { source?: string }) => {
+        if (
+          key === 'int' &&
+          typeof value === 'number' &&
+          !Number.isSafeInteger(value)
+        ) {
+          if (!context?.source) throw new Error('Inexact Koios datum integer');
+          return BigInt(context.source);
+        }
+        return value;
+      }
+    ) as T;
   }
 
   return {

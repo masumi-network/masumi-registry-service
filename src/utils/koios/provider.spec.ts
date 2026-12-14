@@ -138,12 +138,25 @@ describe('Koios chain provider', () => {
       expect(page.withdrawals).toEqual([]);
     });
 
+    it('stops instead of advancing when tx_info returns only part of a page', async () => {
+      const { client } = makeClient(
+        ['present', 'missing'],
+        [txInfo('present', [], [])]
+      );
+      await expect(
+        createKoiosChainProvider(client).listWithdrawals(SCRIPT, 1)
+      ).rejects.toThrow('Koios has no tx missing');
+    });
+
     it('reports a full page only when the tx slice is full', async () => {
       const hashes = Array.from(
         { length: KOIOS_TXS_PER_PAGE },
         (_, index) => `tx-${index}`
       );
-      const { client } = makeClient(hashes, []);
+      const { client } = makeClient(
+        hashes,
+        hashes.map((hash) => txInfo(hash, [], []))
+      );
 
       const page = await createKoiosChainProvider(client).listWithdrawals(
         SCRIPT,
@@ -225,10 +238,14 @@ describe('Koios chain provider', () => {
       ],
       []
     );
-    const { client } = makeClient([], [info]);
+    const { client, post } = makeClient([], [info]);
 
     const inputs = await createKoiosChainProvider(client).txInputs('tx');
 
+    expect(post).toHaveBeenCalledWith(
+      'tx_info',
+      expect.objectContaining({ _assets: true })
+    );
     expect(inputs[0]).toEqual({
       tx_hash: 'aa',
       output_index: 2,
@@ -257,13 +274,21 @@ describe('Koios chain provider', () => {
       });
     });
 
-    it('names no minter for an asset minted more than once (Koios reports the latest mint)', async () => {
-      const { client, post } = makeClient([], []);
-      post.mockResolvedValue([{ minting_tx_hash: 'later-tx', mint_cnt: 2 }]);
-
+    it('uses the earliest positive mint even after a burn and remint', async () => {
+      const { client, post, get } = makeClient([], []);
+      post.mockResolvedValue([{ minting_tx_hash: 'later', mint_cnt: 2 }]);
+      get.mockResolvedValue([
+        {
+          minting_txs: [
+            { tx_hash: 'later', quantity: '1', block_time: 3 },
+            { tx_hash: 'burn', quantity: '-1', block_time: 2 },
+            { tx_hash: 'first', quantity: '1', block_time: 1 },
+          ],
+        },
+      ]);
       await expect(
         createKoiosChainProvider(client).assetMintTxHash(ASSET)
-      ).resolves.toBeNull();
+      ).resolves.toBe('first');
     });
 
     it('returns null for an unknown or malformed asset without a lookup', async () => {

@@ -76,7 +76,8 @@ export async function syncRegistrySourceKoios(params: {
   for (let offset = 0; ; offset += MINT_PAGE_SIZE) {
     const assets = await client.get<KoiosPolicyAsset[]>('policy_asset_info', {
       _asset_policy: policyId,
-      creation_time: `gte.${since}`,
+      // Remints can keep the original creation time.
+      or: `(creation_time.gte.${since},mint_cnt.gt.1)`,
       order: 'creation_time.asc,asset_name.asc',
       limit: String(MINT_PAGE_SIZE),
       offset: String(offset),
@@ -94,7 +95,10 @@ export async function syncRegistrySourceKoios(params: {
       );
     }
     const last = assets.at(-1);
-    if (last != null) {
+    if (
+      last != null &&
+      last.creation_time > parseKoiosCursor(source.lastTxId)
+    ) {
       await prisma.registrySource.update({
         where: { id: source.id },
         data: { lastTxId: `${CURSOR_PREFIX}${last.creation_time}` },
