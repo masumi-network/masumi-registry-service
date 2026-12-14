@@ -138,6 +138,8 @@ Blockfrost is an API Service that allows the Masumi Registry Service to interact
 3. Make sure to choose "Cardano Preprod" as Network
 4. Copy and Paste the API Key into your `.env` file as `BLOCKFROST_API_KEY_PREPROD`
 
+To use a Blockfrost-compatible provider such as Iagon Insight instead, set `BLOCKFROST_BASE_URL_PREPROD` / `BLOCKFROST_BASE_URL_MAINNET` to its full API root (see [configuration](docs/configuration.md#blockchain-data-provider)).
+
 Blockfrost is free for one project and allows **50,000 Requests a Day**, which is sufficient for testing. If switching to **Mainnet**, you may need to upgrade your plan.
 
 ### Installing PostgreSQL Database

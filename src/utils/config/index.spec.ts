@@ -123,3 +123,48 @@ describe('numeric configuration', () => {
     ).toThrow(/RANKING_WEIGHT_\*/);
   });
 });
+
+describe('Blockfrost base URL configuration', () => {
+  it('leaves the SDK default in place when unset or blank', () => {
+    expect(loadConfig({}).BLOCKFROST_BASE_URLS).toEqual({
+      preprod: undefined,
+      mainnet: undefined,
+    });
+    expect(
+      loadConfig({ BLOCKFROST_BASE_URL_PREPROD: '  ' }).BLOCKFROST_BASE_URLS
+    ).toEqual({ preprod: undefined, mainnet: undefined });
+  });
+
+  it('keeps the full API root and drops trailing slashes', () => {
+    expect(
+      loadConfig({
+        BLOCKFROST_BASE_URL_PREPROD:
+          'https://preprod.insight.iagon.com/api/v0/',
+        BLOCKFROST_BASE_URL_MAINNET: 'http://localhost:8080',
+      }).BLOCKFROST_BASE_URLS
+    ).toEqual({
+      preprod: 'https://preprod.insight.iagon.com/api/v0',
+      mainnet: 'http://localhost:8080',
+    });
+  });
+
+  it.each([
+    'not a url',
+    'ftp://example.com/api/v0',
+    'https://user:pass@example.com/api/v0',
+    'https://example.com/api/v0?key=secret',
+    'https://example.com/api/v0#frag',
+  ])('rejects %s without echoing the value', (value) => {
+    let message = '';
+    try {
+      loadConfig({ BLOCKFROST_BASE_URL_MAINNET: value });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(
+      /^Invalid BLOCKFROST_BASE_URL_MAINNET ENV variable/
+    );
+    expect(message).not.toContain('secret');
+    expect(message).not.toContain('pass');
+  });
+});
