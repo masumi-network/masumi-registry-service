@@ -11,7 +11,9 @@ import type { SyncableRegistrySource } from './registry-sync-metadata';
 
 const CURSOR_PREFIX = 'koios:';
 // Re-read this far behind the cursor: a rollback can shift a recent mint.
-// Syncing an asset is idempotent.
+// Reapplying unchanged metadata clears the validated spec cache. Keep only
+// the last successful scan per source, keyed by asset and latest mint hash.
+const previousMints = new Map<string, Map<string, string>>();
 const CURSOR_LOOKBACK_SECONDS = 600;
 // Assets include their mint metadata, so pages stay small.
 const MINT_PAGE_SIZE = 100;
@@ -21,6 +23,7 @@ type KoiosPolicyAsset = {
   asset_name: string | null;
   total_supply: string;
   creation_time: number;
+  minting_tx_hash?: string | null;
   minting_tx_metadata?: unknown;
 };
 
@@ -69,6 +72,10 @@ export async function syncRegistrySourceKoios(params: {
   const { source, client } = params;
   const policyId = source.policyId;
 
+  const previous = parseKoiosCursor(source.lastTxId)
+    ? previousMints.get(source.id)
+    : undefined;
+  const current = new Map<string, string>();
   const since = Math.max(
     0,
     parseKoiosCursor(source.lastTxId) - CURSOR_LOOKBACK_SECONDS
@@ -89,8 +96,13 @@ export async function syncRegistrySourceKoios(params: {
       // Burned assets are handled below; they carry no usable registration.
       if (asset.total_supply === '0') continue;
       const hexName = asset.asset_name ?? '';
+      const id = `${policyId}${hexName}`;
+      if (asset.minting_tx_hash) {
+        current.set(id, asset.minting_tx_hash);
+        if (previous?.get(id) === asset.minting_tx_hash) continue;
+      }
       await params.onMinted(
-        `${policyId}${hexName}`,
+        id,
         cip25Metadata(asset.minting_tx_metadata, policyId, hexName)
       );
     }
@@ -119,10 +131,13 @@ export async function syncRegistrySourceKoios(params: {
       .filter((asset) => asset.total_supply === '0')
       .map((asset) => `${policyId}${asset.asset_name ?? ''}`);
     for (const assetId of await stillRegistered(assetIds)) {
+      previous?.delete(assetId);
+      current.delete(assetId);
       await params.onBurned(assetId);
     }
     if (burned.length < BURN_PAGE_SIZE) break;
   }
+  previousMints.set(source.id, current);
 }
 
 // Burned assets already marked deregistered are skipped, so a run costs two

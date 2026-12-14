@@ -177,6 +177,32 @@ describe('syncRegistrySourceKoios', () => {
     expect(onBurned).toHaveBeenCalledWith(burnedId);
   });
 
+  it('preserves cached specs across lookbacks and applies the next mint once', async () => {
+    const row = {
+      asset_name: 'ab',
+      total_supply: '1',
+      creation_time: 1,
+      minting_tx_hash: 'first',
+    };
+    const { client } = clientWith((path) =>
+      path === 'policy_asset_info' ? [row] : []
+    );
+    const args = {
+      source: { ...source, id: 'reminted', lastTxId: 'koios:1000' },
+      client,
+      onMinted,
+      onBurned,
+    };
+    await syncRegistrySourceKoios(args);
+    await syncRegistrySourceKoios(args);
+    expect(onMinted).toHaveBeenCalledTimes(1);
+    row.minting_tx_hash = 'next';
+    await syncRegistrySourceKoios(args);
+    await syncRegistrySourceKoios(args);
+    expect(onMinted).toHaveBeenCalledTimes(2);
+    expect(mockRegistrySourceUpdate).not.toHaveBeenCalled();
+  });
+
   it('pages through a full mint page', async () => {
     const page = Array.from({ length: 100 }, (_, index) => ({
       asset_name: index.toString(16).padStart(4, '0'),
