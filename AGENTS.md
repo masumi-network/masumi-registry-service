@@ -29,6 +29,7 @@ A Registry Lookup service for MASUMI AI Nodes on the Cardano blockchain. Provide
 ## Tech Stack
 
 - **Runtime**: Node.js v22.19+, TypeScript 6, ES Modules (`"type": "module"`)
+- **Package Manager**: pnpm 10.x (pinned via `packageManager` field, exact versions enforced via `.npmrc`)
 - **Framework**: Express 5 + express-zod-api (type-safe endpoints with auto OpenAPI)
 - **Database**: PostgreSQL 15 + Prisma ORM 7
 - **Validation**: Zod 4 with @asteasolutions/zod-to-openapi
