@@ -21,3 +21,17 @@ export function getConfiguredBlockfrostApiRoot(
 export function getBlockfrostApiRoot(network: $Enums.Network): string {
   return getConfiguredBlockfrostApiRoot(network) ?? DEFAULT_API_ROOTS[network];
 }
+
+export function resolveBlockfrostProjectId(
+  network: $Enums.Network,
+  storedKey: string
+): string {
+  if (!getConfiguredBlockfrostApiRoot(network)) return storedKey;
+  const suffix = network === $Enums.Network.Mainnet ? 'MAINNET' : 'PREPROD';
+  const key = process.env[`BLOCKFROST_CUSTOM_KEY_${suffix}`]?.trim();
+  if (!key)
+    throw new Error(
+      `Missing BLOCKFROST_CUSTOM_KEY_${suffix} for custom API root`
+    );
+  return key;
+}

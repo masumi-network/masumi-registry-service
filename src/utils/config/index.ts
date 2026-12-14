@@ -57,7 +57,11 @@ function readBaseUrlEnv(name: string): string | undefined {
     throw new Error(`Invalid ${name} ENV variable: expected an http(s) URL`);
   }
   if (
-    (url.protocol !== 'https:' && url.protocol !== 'http:') ||
+    (url.protocol !== 'https:' &&
+      !(
+        url.protocol === 'http:' &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+      )) ||
     url.username !== '' ||
     url.password !== '' ||
     url.search !== '' ||

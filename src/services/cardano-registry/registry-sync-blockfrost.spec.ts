@@ -33,11 +33,25 @@ describe('getScriptsRedeemers', () => {
       preprod: 'https://preprod.insight.iagon.com/api/v0',
     };
 
-    await getScriptsRedeemers($Enums.Network.Preprod, 'insight-key', 'p', 1);
+    const originalEnv = process.env;
+    process.env = { ...originalEnv, BLOCKFROST_CUSTOM_KEY_PREPROD: '' };
+    try {
+      await expect(
+        getScriptsRedeemers($Enums.Network.Preprod, 'legacy', 'p', 1)
+      ).rejects.toThrow('BLOCKFROST_CUSTOM_KEY_PREPROD');
+      expect(global.fetch).not.toHaveBeenCalled();
+      process.env.BLOCKFROST_CUSTOM_KEY_PREPROD = 'insight-key';
+      await getScriptsRedeemers($Enums.Network.Preprod, 'legacy', 'p', 1);
+    } finally {
+      process.env = originalEnv;
+    }
 
     expect(global.fetch).toHaveBeenCalledWith(
       'https://preprod.insight.iagon.com/api/v0/scripts/p/redeemers?count=100&page=1&order=asc',
-      { headers: { project_id: 'insight-key' } }
+      expect.objectContaining({
+        headers: { project_id: 'insight-key' },
+        redirect: 'error',
+      })
     );
   });
 });

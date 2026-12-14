@@ -35,9 +35,18 @@ describe('getBlockfrostInstance', () => {
     mockConfig.BLOCKFROST_BASE_URLS = {
       mainnet: 'https://mainnet.insight.iagon.com/api/v0',
     };
-    const mainnet = getBlockfrostInstance($Enums.Network.Mainnet, 'k-main');
-    const preprod = getBlockfrostInstance($Enums.Network.Preprod, 'k-pre');
-    expect(mainnet.apiUrl).toBe('https://mainnet.insight.iagon.com/api/v0');
-    expect(preprod.apiUrl).toBe('https://cardano-preprod.blockfrost.io/api/v0');
+    const originalEnv = process.env;
+    process.env = { ...originalEnv, BLOCKFROST_CUSTOM_KEY_MAINNET: 'insight' };
+    try {
+      const mainnet = getBlockfrostInstance($Enums.Network.Mainnet, 'k-main');
+      const preprod = getBlockfrostInstance($Enums.Network.Preprod, 'k-pre');
+      expect(mainnet.apiUrl).toBe('https://mainnet.insight.iagon.com/api/v0');
+      expect(preprod.apiUrl).toBe(
+        'https://cardano-preprod.blockfrost.io/api/v0'
+      );
+      expect(mainnet.options.projectId).toBe('insight');
+    } finally {
+      process.env = originalEnv;
+    }
   });
 });

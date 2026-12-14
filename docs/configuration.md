@@ -20,7 +20,7 @@ The registry sync, purchase indexer and payment-information endpoint read the ch
 
 - **BLOCKFROST_BASE_URL_PREPROD** / **BLOCKFROST_BASE_URL_MAINNET**: Optional. An `http(s)` URL that includes the version path, for example `https://preprod.insight.iagon.com/api/v0`. Query strings, fragments and embedded credentials are rejected at startup. Every Blockfrost call, SDK or direct, uses this root.
 
-The provider key is the one stored on the registry source (seeded from `BLOCKFROST_API_KEY_*`). It is sent as the `project_id` header, the Blockfrost convention that Insight is reported to share (not verified against Iagon's own docs). Use the provider's own key, not a Blockfrost key. The provider must serve these endpoints with Blockfrost semantics: `scripts/{hash}/redeemers`, `scripts/datum/{hash}`, `txs/{hash}`, `txs/{hash}/utxos`, `assets/{asset}` and `assets/{asset}/addresses`.
+Set `BLOCKFROST_CUSTOM_KEY_PREPROD` or `BLOCKFROST_CUSTOM_KEY_MAINNET` together with the corresponding custom URL. Restart the service. Both clients send this key as `project_id`, as documented in the [Insight API specification](https://insight.iagon.com/docs/api/openapi.json). The stored source key is used only with the default provider. Use HTTPS except for local development on loopback. The provider must serve these endpoints with Blockfrost semantics: `scripts/{hash}/redeemers`, `scripts/datum/{hash}`, `txs/{hash}`, `txs/{hash}/utxos`, `assets/{asset}` and `assets/{asset}/addresses`.
 
 Changing the root does not reset sync cursors. Switch providers only when both index the same chain history in the same order.
 
