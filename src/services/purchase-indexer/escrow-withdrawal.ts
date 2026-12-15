@@ -177,7 +177,6 @@ type TxInput = {
   output_index: number;
   collateral?: boolean;
   reference?: boolean;
-  inline_datum?: string | null;
 };
 
 // A spend redeemer's index points into the transaction's spent inputs in

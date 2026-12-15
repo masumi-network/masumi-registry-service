@@ -27,7 +27,7 @@ The API key is `public-test-key-masumi-registry-c23f3d21`.
 
 Ensure your system meets the following requirements before installation:
 
-- Node.js v22.19 or later
+- Node.js 22.23.4 or later in the 22.x line
 - PostgreSQL 15 database
 
 ## Installing the Masumi Registry Service
@@ -51,19 +51,20 @@ git checkout $(git tag -l | sort -V | tail -n 1)
 
 ### Step 3: Configure Environment Variables
 
-Copy the `.env.example` file to `.env` and update only the following variables:
+Copy `.env.example` to `.env`. For a new Preprod registry using public Koios, set these values and replace the database and admin credentials.
 
-```sh
+```dotenv
 DATABASE_URL="postgresql://johndoe:randompassword@localhost:5432/masumi_registry?schema=public"
-ADMIN_KEY="abcdef_this_should_be_very_secure"
-BLOCKFROST_API_KEY_PREPROD="your_blockfrost_api_key"
+ADMIN_KEY="replace-with-a-long-random-key"
+CARDANO_PROVIDER_PREPROD=koios
+BLOCKFROST_API_KEY_PREPROD=preprod:koios
 ```
 
-Then delete the `BLOCKFROST_API_KEY_MAINNET` line. The seed creates a registry source for every Blockfrost key that is set, so leaving the placeholder would add a Mainnet source with an invalid key.
+To add Mainnet with Koios, also set `CARDANO_PROVIDER_MAINNET=koios` and `BLOCKFROST_API_KEY_MAINNET=mainnet:koios`. Omit the seed variable entirely for any unused network. Even a blank value creates a registry source.
 
 If you don't know how to set up a PostgreSQL database - [learn more below](#installing-postgresql-database).
 
-Get a free Blockfrost API Key for Preprod from [blockfrost.io](https://blockfrost.io) - [learn more below](#getting-the-blockfrost-api-key).
+For Iagon Insight, existing sources and other provider options see [Cardano providers](docs/configuration.md#blockchain-data-provider).
 
 Set the Admin Key yourself. It must be at least 15 characters long.
 
@@ -128,19 +129,6 @@ npm run snapshot:import -- --file ./snapshots/preprod_<policyId>_<date>.json
 > **Note:** Import only works when the target registry source has no existing entries.
 
 ## Additional Setup
-
-### Getting the Blockfrost API Key
-
-Blockfrost is an API Service that allows the Masumi Registry Service to interact with the Cardano blockchain without running a full Cardano Node. It is free and easy to get:
-
-1. Sign up on [blockfrost.io](https://blockfrost.io)
-2. Click "Add Project"
-3. Make sure to choose "Cardano Preprod" as Network
-4. Copy and Paste the API Key into your `.env` file as `BLOCKFROST_API_KEY_PREPROD`
-
-To use a Blockfrost-compatible provider such as Iagon Insight instead, set `BLOCKFROST_BASE_URL_PREPROD` / `BLOCKFROST_BASE_URL_MAINNET` to its full API root and set the matching `BLOCKFROST_CUSTOM_KEY_PREPROD` or `BLOCKFROST_CUSTOM_KEY_MAINNET` (see [configuration](docs/configuration.md#blockchain-data-provider)).
-
-Blockfrost is free for one project and allows **50,000 Requests a Day**, which is sufficient for testing. If switching to **Mainnet**, you may need to upgrade your plan.
 
 ### Installing PostgreSQL Database
 
