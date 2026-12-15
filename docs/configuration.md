@@ -10,7 +10,7 @@ For a new database set `ADMIN_KEY` and choose the networks to seed below.
 
 ## Blockchain data provider
 
-Choose a provider separately for Preprod and Mainnet. Restart the service after changing settings. Use only the lines for the networks you operate. Existing sources can keep their stored network-prefixed keys. Changing a seed variable does not rotate an existing source key.
+Choose one provider per network. Use `koios` for [native Koios](https://koios.rest/) and `blockfrost` for Iagon Insight, Demeter.run or the default Blockfrost service. Restart the service after changing settings. Use only the lines for the networks you operate. Existing sources can keep their stored network-prefixed keys. Changing a seed variable does not rotate an existing source key.
 
 ### Native Koios
 
@@ -36,6 +36,21 @@ BLOCKFROST_CUSTOM_KEY_MAINNET=<mainnet-insight-key>
 
 The default selector `blockfrost` selects the compatible API format. Replace the placeholders with server-side [Insight](https://insight.iagon.com/docs/api/openapi.json) keys. The client sends the matching key as `project_id`. To use the default Blockfrost service, remove the custom URL and key and use a valid project ID for that network.
 
+### Demeter.run
+
+Create a [Demeter.run Blockfrost port](https://demeter.run/docs/blockfrost) for each network you use. Replace each placeholder with the key from that port. The service sends the key in the `project_id` header. Keep it out of the URL.
+
+**Match each port key to its network.** Demeter routes by key, so a Preprod key on the Mainnet host can return Preprod data.
+
+```dotenv
+CARDANO_PROVIDER_PREPROD=blockfrost
+BLOCKFROST_BASE_URL_PREPROD=https://cardano-preprod.blockfrost-m1.dmtr.host/api/v0
+BLOCKFROST_CUSTOM_KEY_PREPROD=<preprod-demeter-port-key>
+CARDANO_PROVIDER_MAINNET=blockfrost
+BLOCKFROST_BASE_URL_MAINNET=https://cardano-mainnet.blockfrost-m1.dmtr.host/api/v0
+BLOCKFROST_CUSTOM_KEY_MAINNET=<mainnet-demeter-port-key>
+```
+
 ### Fresh installation
 
 The seed still reads the legacy variable names below. Choose one row per network. A marker identifies the network and requires the matching server configuration above. Keep provider tokens out of markers.
@@ -44,7 +59,8 @@ The seed still reads the legacy variable names below. Choose one row per network
 | --- | --- | --- |
 | Koios | `preprod:koios` | `mainnet:koios` |
 | Iagon with server key | `preprod:iagon` | `mainnet:iagon` |
-| Default | Preprod project ID | Mainnet project ID |
+| Demeter.run with server key | `preprod:demeter` | `mainnet:demeter` |
+| Default Blockfrost | Preprod project ID | Mainnet project ID |
 
 Omit the seed variable entirely for an unused network. A blank string still creates a source. The registry sync, purchase indexer and payment information endpoint all use the selected provider.
 
