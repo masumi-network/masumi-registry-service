@@ -44,6 +44,36 @@ function readNumberEnv(
   return value;
 }
 
+// Reads an optional http(s) base URL env var. Unset or blank means "use the
+// provider default". The value is never echoed in errors because a provider
+// may embed a key in the host or path.
+function readBaseUrlEnv(name: string): string | undefined {
+  const trimmed = process.env[name]?.trim() ?? '';
+  if (trimmed === '') return undefined;
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    throw new Error(`Invalid ${name} ENV variable: expected an http(s) URL`);
+  }
+  if (
+    (url.protocol !== 'https:' &&
+      !(
+        url.protocol === 'http:' &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+      )) ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.search !== '' ||
+    url.hash !== ''
+  ) {
+    throw new Error(
+      `Invalid ${name} ENV variable: expected an http(s) URL without credentials, query or fragment`
+    );
+  }
+  return url.toString().replace(/\/+$/, '');
+}
+
 const updateCardanoRegistryInterval = readNumberEnv(
   'UPDATE_CARDANO_REGISTRY_INTERVAL',
   50,
@@ -100,7 +130,16 @@ const corsAllowedOrigins = parseCorsAllowedOrigins(
   process.env.CORS_ALLOWED_ORIGINS
 );
 
+// Full Blockfrost-compatible API roots (including the version path, e.g.
+// https://preprod.insight.iagon.com/api/v0). Unset keeps the Blockfrost SDK
+// default for that network.
+const blockfrostBaseUrls = {
+  preprod: readBaseUrlEnv('BLOCKFROST_BASE_URL_PREPROD'),
+  mainnet: readBaseUrlEnv('BLOCKFROST_BASE_URL_MAINNET'),
+};
+
 export const CONFIG = {
+  BLOCKFROST_BASE_URLS: blockfrostBaseUrls,
   PORT: process.env.PORT ?? '3000',
   DATABASE_URL: process.env.DATABASE_URL,
   CORS_ALLOWED_ORIGINS: corsAllowedOrigins,
