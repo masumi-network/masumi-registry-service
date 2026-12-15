@@ -13,8 +13,8 @@ The registry tracks Cardano agent NFTs and checks endpoint availability. Use the
 
 - [Auth middleware](src/utils/middleware/auth-middleware/index.ts) reads the `token` header. Use `hashToken()` for SHA-256 storage and lookup. Reject revoked keys, enforce admin permissions and respect usage limits in handler `options`. Never commit or log tokens, credentials or `.env` files.
 - Validate agent URLs with `validatePublicUrl()` before fetching. Bound requests with timeouts and clean up in `finally`. For [health checks](src/services/health-check/health-check.service.ts), verify the `/availability` response's `agentIdentifier` against the asset identifier. A mismatched agent is Invalid, not merely Offline.
-- During sync, use `metadataStringConvert()` for split metadata and cached `getBlockfrostInstance()` clients to prevent leaks. Release mutexes in `finally`. Use `Promise.allSettled()` where independent checks should survive individual failures.
-- [Seeding](prisma/seed.ts) reads `ADMIN_KEY`, `BLOCKFROST_API_KEY_PREPROD` and `BLOCKFROST_API_KEY_MAINNET`. For runtime defaults see [configuration code](src/utils/config/index.ts).
+- During sync, use `metadataStringConvert()` for split metadata and the network-selected clients via `getChainProvider()` for shared reads. Release mutexes in `finally`. Use `Promise.allSettled()` where independent checks should survive individual failures.
+- [Seeding](prisma/seed.ts) reads `ADMIN_KEY`, `BLOCKFROST_API_KEY_PREPROD` and `BLOCKFROST_API_KEY_MAINNET`. Use the [provider setup guide](docs/configuration.md#blockchain-data-provider) for network markers. For runtime defaults see [configuration code](src/utils/config/index.ts).
 
 ## Checks
 
