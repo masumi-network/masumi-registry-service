@@ -64,7 +64,7 @@ To add Mainnet with Koios, also set `CARDANO_PROVIDER_MAINNET=koios` and `BLOCKF
 
 If you don't know how to set up a PostgreSQL database - [learn more below](#installing-postgresql-database).
 
-For Iagon Insight, existing sources and other provider options see [Cardano providers](docs/configuration.md#blockchain-data-provider).
+Choose native Koios, Iagon Insight, Demeter.run or the default Blockfrost service for each network. See [Cardano provider setup](docs/configuration.md#blockchain-data-provider) for Preprod and Mainnet examples.
 
 Set the Admin Key yourself. It must be at least 15 characters long.
 
