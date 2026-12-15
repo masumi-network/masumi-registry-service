@@ -7,7 +7,7 @@ import { paymentInformationRepository } from '@/repositories/payment-information
 import createHttpError from 'http-errors';
 import { prisma } from '@/utils/db';
 import { resolvePaymentKeyHash } from '@meshsdk/core';
-import { getBlockfrostInstance } from '@/utils/blockfrost';
+import { getChainProvider } from '@/utils/chain-provider';
 
 export const queryPaymentInformationInput = z.object({
   agentIdentifier: z.string().min(57).max(250),
@@ -175,20 +175,16 @@ export const queryPaymentInformationGet = authenticatedEndpointFactory.build({
     if (!registrySource) {
       throw createHttpError(404, 'Registry source not found');
     }
-    const blockfrost = getBlockfrostInstance(
+    const provider = getChainProvider(
       registrySource.network,
       registrySource.RegistrySourceConfig.rpcProviderApiKey
     );
-    const holderData = await blockfrost.assetsAddresses(
-      result.assetIdentifier,
-      {
-        order: 'desc',
-      }
+    const sellerAddress = await provider.assetHolderAddress(
+      result.assetIdentifier
     );
-    if (holderData.length < 1) {
+    if (sellerAddress == null) {
       throw createHttpError(404, 'Payment information not found');
     }
-    const sellerWallet = holderData[0];
     return {
       ...result,
       agentIdentifier: result.assetIdentifier,
@@ -200,8 +196,8 @@ export const queryPaymentInformationGet = authenticatedEndpointFactory.build({
               protocolVersions: result.A2A.protocolVersions,
             },
       sellerWallet: {
-        address: sellerWallet.address,
-        vkey: resolvePaymentKeyHash(sellerWallet.address),
+        address: sellerAddress,
+        vkey: resolvePaymentKeyHash(sellerAddress),
       },
       AgentPricing:
         result.AgentPricing == null
