@@ -284,6 +284,7 @@ describe('updateX402Probes', () => {
             'GET /v1/summarize',
             { url: R2 },
             'POST /create',
+            { url: 'https://a.example/submit', path: 'POST /submit' },
             { path: '/submit', method: 'post' },
           ],
         },
