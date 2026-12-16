@@ -7,6 +7,9 @@ const LEGACY_NETWORKS: Readonly<Record<string, string>> = {
   'base-sepolia': 'eip155:84532',
 };
 
+const normalizedNetwork = (name: string) =>
+  Object.hasOwn(LEGACY_NETWORKS, name) ? LEGACY_NETWORKS[name] : name;
+
 // A type alias (not an interface) so it is assignable to Prisma's JSON input.
 export type ProbeAccept = {
   scheme: string;
@@ -76,10 +79,7 @@ export function normalizeAccept(candidate: unknown): ProbeAccept | null {
   if (amount == null) return null;
   return {
     scheme: parsed.data.scheme,
-    // hasOwn: a name like "constructor" must not resolve through the prototype.
-    network: Object.hasOwn(LEGACY_NETWORKS, parsed.data.network)
-      ? LEGACY_NETWORKS[parsed.data.network]
-      : parsed.data.network,
+    network: normalizedNetwork(parsed.data.network),
     amount,
     asset: parsed.data.asset,
     payTo: parsed.data.payTo,
@@ -176,7 +176,7 @@ function differences(source: RegisteredSource, accept: ProbeAccept): string[] {
   if (source.scheme != null && !same(source.scheme, accept.scheme)) {
     add('scheme', accept.scheme, source.scheme);
   }
-  if (source.network !== accept.network) {
+  if (normalizedNetwork(source.network) !== accept.network) {
     add('network', accept.network, source.network);
   }
   if (source.payTo != null && !same(source.payTo, accept.payTo)) {

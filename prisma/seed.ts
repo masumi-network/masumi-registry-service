@@ -7,7 +7,7 @@ import { prisma, cleanupDB } from '../src/utils/db';
 dotenv.config();
 
 // Provision the V2 registry source for a network, reusing an existing V1
-// source's RegistrySourceConfig (Blockfrost token) and url. Idempotent via the
+// source's RegistrySourceConfig (provider key or marker) and url. Idempotent via the
 // @@unique([network, policyId]) upsert, matching the provision_v2_registry_sources
 // migration so both a migrated and a freshly seeded DB end up with the V2 source.
 const upsertV2RegistrySource = async (
@@ -93,7 +93,7 @@ export const seed = async (prisma: PrismaClient) => {
       },
     });
     // Auto-provision the matching V2 registry source, reusing the V1 source's
-    // config (Blockfrost token) and url. Mirrors the provision_v2_registry_sources
+    // config (provider key or marker) and url. Mirrors the provision_v2_registry_sources
     // migration so a freshly seeded DB already has the V2 source.
     await upsertV2RegistrySource(
       prisma,
@@ -129,7 +129,7 @@ export const seed = async (prisma: PrismaClient) => {
       },
     });
     // Auto-provision the matching V2 registry source, reusing the V1 source's
-    // config (Blockfrost token) and url. Mirrors the provision_v2_registry_sources
+    // config (provider key or marker) and url. Mirrors the provision_v2_registry_sources
     // migration so a freshly seeded DB already has the V2 source.
     await upsertV2RegistrySource(
       prisma,

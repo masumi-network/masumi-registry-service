@@ -294,6 +294,16 @@ describe('compareChallengeToSources', () => {
     },
   ];
 
+  it('matches a legacy registered network against its CAIP-2 challenge', () => {
+    expect(
+      compareChallengeToSources({
+        resource: RESOURCE,
+        accepts,
+        sources: [fixedSource({ network: 'base' })],
+      }).matches
+    ).toBe(true);
+  });
+
   it('matches a fixed source, ignoring case of scheme, payTo and asset', () => {
     const result = compareChallengeToSources({
       resource: RESOURCE,

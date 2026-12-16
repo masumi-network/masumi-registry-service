@@ -4,7 +4,7 @@ import {
   x402ProbeRepository,
   type X402ProbeRecord,
 } from '@/repositories/x402-probe';
-import { x402ManifestSchema } from '@/services/spec-validation';
+import { x402Resources } from '@/services/spec-validation';
 import { logger } from '@/utils/logger';
 import { pinnedGet } from '@/utils/pinned-fetch';
 import { canonicalUrl, isStorableUrl } from '@/utils/resource-url';
@@ -39,13 +39,16 @@ const clip = (text: string) => text.slice(0, MAX_STORED_TEXT_LENGTH);
  * manifest too large to cache has no snapshot and is not probed: the probe never
  * contacts an agent-supplied manifest URL itself.
  */
-function manifestResources(spec: unknown): string[] | null {
-  const manifest = x402ManifestSchema.safeParse(spec);
-  if (!manifest.success) return null;
+export function manifestResources(
+  entry: { spec: unknown; x402ResourcesUrl: string | null },
+  getOnly = false
+): string[] | null {
+  const declared = x402Resources(entry, getOnly);
+  if (!declared) return null;
   const seen = new Set<string>();
   const resources: string[] = [];
-  for (const { resource, type } of manifest.data.resources) {
-    if (type === 'mcp' || !isStorableUrl(resource)) continue;
+  for (const resource of declared) {
+    if (!isStorableUrl(resource)) continue;
     const key = canonicalUrl(resource);
     if (key == null || seen.has(key)) continue;
     seen.add(key);
@@ -78,7 +81,7 @@ async function collectCandidates(): Promise<ProbeCandidateEntry[]> {
     }
 
     for (const entry of page) {
-      const resources = manifestResources(entry.spec);
+      const resources = manifestResources(entry, true);
       if (resources == null) continue;
       const lastProbedAt = known.get(entry.id) ?? new Map<string, Date>();
       const tracked = new Set(resources);

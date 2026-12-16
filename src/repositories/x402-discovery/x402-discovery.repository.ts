@@ -18,6 +18,7 @@ async function findRegisteredByPayTo(payTo: string) {
       assetIdentifier: true,
       status: true,
       spec: true,
+      x402ResourcesUrl: true,
       RegistrySource: { select: { network: true } },
     },
     orderBy: { createdAt: 'asc' },

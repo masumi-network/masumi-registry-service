@@ -1,46 +1,23 @@
 import { $Enums, Prisma } from '@prisma/client';
 import { Mutex, tryAcquire, MutexInterface } from 'async-mutex';
-import { BlockFrostAPI } from '@blockfrost/blockfrost-js';
-import { deserializeAddress, deserializeDatum } from '@meshsdk/core';
+import { deserializeAddress } from '@meshsdk/core';
 import { DEFAULTS } from '@/utils/config';
 import { prisma } from '@/utils/db';
 import { logger } from '@/utils/logger';
-import { getBlockfrostInstance } from '@/utils/blockfrost';
+import { getChainProvider, type ChainProvider } from '@/utils/chain-provider';
 import {
-  WITHDRAW_REDEEMER_CONSTRUCTOR,
   addressKeyHashes,
   decodeEscrowDatum,
   purchaseAmounts,
   spentInputForRedeemer,
 } from './escrow-withdrawal';
 
-const REDEEMERS_PER_PAGE = 100;
-// Bounds Blockfrost calls per run (a full page costs up to ~10 calls per
+// Bounds provider calls per run (a full page costs up to ~10 calls per
 // withdrawal), so the backfill does not starve the registry sync that shares
 // the rate limiter. A long backfill finishes over several runs via the
 // persisted page cursor.
 const MAX_PAGES_PER_CONTRACT_PER_RUN = 2;
 
-// Redeemer data is content-addressed, so hash -> constructor never changes.
-const redeemerConstructorCache = new Map<string, number | null>();
-
-async function redeemerConstructor(
-  blockfrost: BlockFrostAPI,
-  redeemerDataHash: string
-): Promise<number | null> {
-  const cached = redeemerConstructorCache.get(redeemerDataHash);
-  if (cached !== undefined) return cached;
-  const datum = await blockfrost.scriptsDatum(redeemerDataHash);
-  const constructor = (datum.json_value as { constructor?: unknown })
-    ?.constructor;
-  const value = typeof constructor === 'number' ? constructor : null;
-  setBounded(redeemerConstructorCache, redeemerDataHash, value);
-  return value;
-}
-
-// Blockfrost answers these for an asset id that does not exist or is
-// malformed: the withdrawal can never be attributed, so it is not retried.
-const PERMANENT_LOOKUP_STATUS_CODES = new Set([400, 404]);
 // Escrow continuations (SubmitResult, refund requests, ...) re-lock the
 // escrow at the contract; this bounds the walk back to the buyer's lock.
 const MAX_ESCROW_CHAIN_STEPS = 10;
@@ -57,34 +34,27 @@ function setBounded<K, V>(cache: Map<K, V>, key: K, value: V) {
 // result is cached for the process lifetime.
 const agentMinterKeyHashCache = new Map<string, Set<string>>();
 
-async function inputKeyHashes(blockfrost: BlockFrostAPI, txHash: string) {
-  const utxos = await blockfrost.txsUtxos(txHash);
+async function inputKeyHashes(provider: ChainProvider, txHash: string) {
   return addressKeyHashes(
-    utxos.inputs
-      .filter((input) => !input.reference && !input.collateral)
-      .map((input) => input.address)
+    (await provider.txInputs(txHash)).map((input) => input.address)
   );
 }
 
 async function agentMinterKeyHashes(
-  blockfrost: BlockFrostAPI,
+  provider: ChainProvider,
   network: $Enums.Network,
   agentIdentifier: string
 ): Promise<Set<string>> {
   const cacheKey = `${network}:${agentIdentifier}`;
   const cached = agentMinterKeyHashCache.get(cacheKey);
   if (cached !== undefined) return cached;
-  let keyHashes: Set<string>;
-  try {
-    const asset = await blockfrost.assetsById(agentIdentifier);
-    keyHashes = await inputKeyHashes(blockfrost, asset.initial_mint_tx_hash);
-  } catch (error) {
-    const statusCode = (error as { status_code?: number }).status_code;
-    if (statusCode == null || !PERMANENT_LOOKUP_STATUS_CODES.has(statusCode)) {
-      throw error;
-    }
-    keyHashes = new Set();
-  }
+  // No known first mint (unknown or malformed asset): nobody may claim it,
+  // and the withdrawal is not retried.
+  const mintTxHash = await provider.assetMintTxHash(agentIdentifier);
+  const keyHashes =
+    mintTxHash == null
+      ? new Set<string>()
+      : await inputKeyHashes(provider, mintTxHash);
   setBounded(agentMinterKeyHashCache, cacheKey, keyHashes);
   return keyHashes;
 }
@@ -101,23 +71,19 @@ async function agentMinterKeyHashes(
 // the funder check, so distinct-buyer counts are unaffected (purchase count
 // and volume can grow, as with any self-purchase).
 async function escrowLockFunderKeyHashes(params: {
-  blockfrost: BlockFrostAPI;
+  provider: ChainProvider;
   escrowAddress: string;
   escrowKey: string;
   escrowCreatedByTxHash: string;
 }): Promise<Set<string>> {
   let txHash = params.escrowCreatedByTxHash;
   for (let step = 0; step < MAX_ESCROW_CHAIN_STEPS; step++) {
-    const utxos = await params.blockfrost.txsUtxos(txHash);
-    const spent = utxos.inputs.filter(
-      (input) => !input.reference && !input.collateral
-    );
+    const spent = await params.provider.txInputs(txHash);
     const previousEscrow = spent.find(
       (input) =>
         input.address === params.escrowAddress &&
-        input.inline_datum != null &&
-        decodeEscrowDatum(deserializeDatum(input.inline_datum))?.escrowKey ===
-          params.escrowKey
+        input.datum != null &&
+        decodeEscrowDatum(input.datum)?.escrowKey === params.escrowKey
     );
     if (previousEscrow == null) {
       return addressKeyHashes(spent.map((input) => input.address));
@@ -132,33 +98,35 @@ async function escrowLockFunderKeyHashes(params: {
 // kept only when it funded the escrow lock and is not the seller, so a seller
 // cannot invent buyers by writing arbitrary keys into the datum.
 async function describeWithdrawal(params: {
-  blockfrost: BlockFrostAPI;
+  provider: ChainProvider;
   network: $Enums.Network;
   txHash: string;
   redeemerIndex: number;
 }): Promise<Prisma.AgentSuccessfulPurchaseCreateInput> {
-  const { blockfrost, network, txHash, redeemerIndex } = params;
+  const { provider, network, txHash, redeemerIndex } = params;
   const unattributed = { network, txHash, redeemerIndex };
-  const utxos = await blockfrost.txsUtxos(txHash);
-  const input = spentInputForRedeemer(utxos.inputs, redeemerIndex);
-  if (input?.inline_datum == null) return unattributed;
-  const escrow = decodeEscrowDatum(deserializeDatum(input.inline_datum));
+  const input = spentInputForRedeemer(
+    await provider.txInputs(txHash),
+    redeemerIndex
+  );
+  if (input?.datum == null) return unattributed;
+  const escrow = decodeEscrowDatum(input.datum);
   if (escrow?.agentIdentifier == null || escrow.sellerKeyHash == null) {
     return unattributed;
   }
   const minterKeyHashes = await agentMinterKeyHashes(
-    blockfrost,
+    provider,
     network,
     escrow.agentIdentifier
   );
   if (!minterKeyHashes.has(escrow.sellerKeyHash)) return unattributed;
 
   const buyerKeyHash = escrow.buyerKeyHash;
-  const [transaction, buyerFundedEscrow] = await Promise.all([
-    blockfrost.txs(txHash),
+  const [status, buyerFundedEscrow] = await Promise.all([
+    provider.txStatus(txHash),
     buyerKeyHash != null && buyerKeyHash !== escrow.sellerKeyHash
       ? escrowLockFunderKeyHashes({
-          blockfrost,
+          provider,
           escrowAddress: input.address,
           escrowKey: escrow.escrowKey,
           escrowCreatedByTxHash: input.tx_hash,
@@ -167,12 +135,12 @@ async function describeWithdrawal(params: {
   ]);
   // A tx that failed phase-2 validation only took the collateral: the escrow
   // stayed locked, so it is not a purchase.
-  if (!transaction.valid_contract) return unattributed;
+  if (!status.validContract) return unattributed;
   return {
     ...unattributed,
     agentIdentifier: escrow.agentIdentifier,
     buyerKeyHash: buyerFundedEscrow ? escrow.buyerKeyHash : null,
-    blockTime: new Date(transaction.block_time * 1000),
+    blockTime: new Date(status.blockTime * 1000),
     Amounts: {
       create: purchaseAmounts(input.amount, escrow.collateralReturnLovelace),
     },
@@ -180,29 +148,15 @@ async function describeWithdrawal(params: {
 }
 
 async function indexContractPage(params: {
-  blockfrost: BlockFrostAPI;
+  provider: ChainProvider;
   network: $Enums.Network;
   scriptHash: string;
   page: number;
-}): Promise<number> {
-  const redeemers = await params.blockfrost.scriptsRedeemers(
+}): Promise<boolean> {
+  const { withdrawals, isFullPage } = await params.provider.listWithdrawals(
     params.scriptHash,
-    { page: params.page, count: REDEEMERS_PER_PAGE, order: 'asc' }
+    params.page
   );
-
-  const withdrawals: { txHash: string; redeemerIndex: number }[] = [];
-  for (const redeemer of redeemers) {
-    if (redeemer.purpose !== 'spend') continue;
-    const constructor = await redeemerConstructor(
-      params.blockfrost,
-      redeemer.redeemer_data_hash
-    );
-    if (constructor !== WITHDRAW_REDEEMER_CONSTRUCTOR) continue;
-    withdrawals.push({
-      txHash: redeemer.tx_hash,
-      redeemerIndex: redeemer.tx_index,
-    });
-  }
 
   // The last page is re-read every run until it fills up; skip the tx lookups
   // for withdrawals recorded on an earlier pass (attributed or not).
@@ -222,7 +176,7 @@ async function indexContractPage(params: {
       continue;
     }
     const purchase = await describeWithdrawal({
-      blockfrost: params.blockfrost,
+      provider: params.provider,
       network: params.network,
       ...withdrawal,
     });
@@ -238,23 +192,22 @@ async function indexContractPage(params: {
       create: purchase,
     });
   }
-  return redeemers.length;
+  return isFullPage;
 }
 
 async function indexContract(params: {
-  blockfrost: BlockFrostAPI;
+  provider: ChainProvider;
   network: $Enums.Network;
   scriptHash: string;
 }) {
+  // Page numbers are provider specific, so each provider keeps its own cursor.
+  const cursorKey = params.provider.purchaseCursorKey(params.scriptHash);
   const state = await prisma.paymentContractSyncState.upsert({
     where: {
-      network_scriptHash: {
-        network: params.network,
-        scriptHash: params.scriptHash,
-      },
+      network_scriptHash: { network: params.network, scriptHash: cursorKey },
     },
     update: {},
-    create: { network: params.network, scriptHash: params.scriptHash },
+    create: { network: params.network, scriptHash: cursorKey },
   });
 
   let page = state.lastCheckedPage;
@@ -264,9 +217,9 @@ async function indexContract(params: {
   // lookup per distinct redeemer on the page).
   if (page > 1) await indexContractPage({ ...params, page: page - 1 });
   for (let pages = 0; pages < MAX_PAGES_PER_CONTRACT_PER_RUN; pages++) {
-    const redeemerCount = await indexContractPage({ ...params, page });
+    const isFullPage = await indexContractPage({ ...params, page });
     // A partial page is the chain tip: keep the cursor on it for the next run.
-    if (redeemerCount < REDEEMERS_PER_PAGE) return;
+    if (!isFullPage) return;
     page = page + 1;
     await prisma.paymentContractSyncState.update({
       where: { id: state.id },
@@ -295,7 +248,7 @@ async function indexNetworkContracts(network: $Enums.Network) {
     network === $Enums.Network.Mainnet
       ? DEFAULTS.PAYMENT_CONTRACT_ADDRESSES_MAINNET
       : DEFAULTS.PAYMENT_CONTRACT_ADDRESSES_PREPROD;
-  const blockfrost = getBlockfrostInstance(
+  const provider = getChainProvider(
     network,
     source.RegistrySourceConfig.rpcProviderApiKey
   );
@@ -303,7 +256,7 @@ async function indexNetworkContracts(network: $Enums.Network) {
   for (const address of contractAddresses) {
     const { scriptHash } = deserializeAddress(address);
     try {
-      await indexContract({ blockfrost, network, scriptHash });
+      await indexContract({ provider, network, scriptHash });
     } catch (error) {
       logger.error('Error indexing payment contract purchases', {
         error,

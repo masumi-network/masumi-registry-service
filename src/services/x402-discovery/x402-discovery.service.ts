@@ -1,9 +1,6 @@
 import { Semaphore } from 'async-mutex';
 import { x402DiscoveryRepository } from '@/repositories/x402-discovery';
-import {
-  checkX402Manifest,
-  x402ManifestSchema,
-} from '@/services/spec-validation';
+import { checkX402Manifest, x402Resources } from '@/services/spec-validation';
 import { CONFIG } from '@/utils/config';
 import { pinnedGet } from '@/utils/pinned-fetch';
 import { canonicalUrl } from '@/utils/resource-url';
@@ -217,15 +214,6 @@ function suggestManifest(resources: DiscoveredResource[]) {
   return checkX402Manifest(manifest).outcome === 'valid' ? manifest : null;
 }
 
-function listedResources(spec: unknown): string[] {
-  const manifest = x402ManifestSchema.safeParse(spec);
-  return manifest.success
-    ? manifest.data.resources.map(
-        (item) => canonicalUrl(item.resource) ?? item.resource
-      )
-    : [];
-}
-
 /**
  * Discover the x402 APIs a facilitator's catalog holds for one seller address,
  * grouped into candidate agents with a ready-to-use manifest each. Read-only:
@@ -248,7 +236,7 @@ export async function discoverX402ByPayTo(params: {
 
   const entries = await x402DiscoveryRepository.findRegisteredByPayTo(payTo);
   const listed = new Set(
-    entries.flatMap((entry) => listedResources(entry.spec))
+    entries.flatMap((entry) => (x402Resources(entry) ?? []).map(canonicalUrl))
   );
 
   return {

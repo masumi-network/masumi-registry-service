@@ -8,9 +8,15 @@ import { prisma } from '@/utils/db';
 import { z } from '@/utils/zod-openapi';
 import { metadataStringConvert } from '@/utils/metadata-string-convert';
 import { healthCheckService, uptimeTracking } from '@/services/health-check';
+import {
+  specCachePatch,
+  SPEC_CACHE_RESET,
+} from '@/services/health-check/spec-entry-check';
 import { logger } from '@/utils/logger';
 import { DEFAULTS } from '@/utils/config';
 import { getBlockfrostInstance } from '@/utils/blockfrost';
+import { getCardanoProviderName } from '@/utils/chain-provider';
+import { getKoiosClient } from '@/utils/koios/client';
 import { isV2Policy } from '@/utils/agent-version';
 import {
   INBOX_REGISTRY_METADATA_TYPES,
@@ -30,6 +36,7 @@ import {
   getScriptsRedeemers,
   ScriptRedeemersResponse,
 } from './registry-sync-blockfrost';
+import { syncRegistrySourceKoios } from './registry-sync-koios';
 
 export { registryEntryTypeFromOnChain } from './registry-sync-metadata';
 export { updateHealthCheck } from './registry-health-check-job';
@@ -104,6 +111,9 @@ async function syncWeb3CardanoRegistryEntry(params: {
   )!;
   const sharedQuery = {
     status: status,
+    // New metadata: the type or spec URL may have changed, so drop the old
+    // snapshot. The health loop validates the new spec and caches it.
+    ...specCachePatch(SPEC_CACHE_RESET),
     name: metadataStringConvert(parsedMetadata.data.name)!,
     description: metadataStringConvert(parsedMetadata.data.description),
     type: registryEntryTypeFromOnChain(parsedMetadata.data.type),
@@ -344,6 +354,16 @@ export async function updateLatestCardanoRegistryEntries() {
     await Promise.all(
       sources.map(async (source) => {
         try {
+          if (getCardanoProviderName(source.network) === 'koios') {
+            await syncRegistrySourceKoios({
+              source,
+              client: getKoiosClient(source.network),
+              onMinted: (asset, onchainMetadata) =>
+                syncMintedAsset({ source, asset, onchainMetadata }),
+              onBurned: (asset) => markAssetDeregistered({ source, asset }),
+            });
+            return;
+          }
           // Reuse cached BlockFrostAPI instance to prevent memory leaks
           const blockfrost = getBlockfrostInstance(
             source.network,
