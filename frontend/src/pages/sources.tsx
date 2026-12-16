@@ -80,8 +80,8 @@ export default function SourcesPage() {
           <div className="space-y-2">
             <h1 className="text-2xl font-semibold tracking-tight">Registry sources</h1>
             <p className="max-w-prose text-sm text-muted-foreground">
-              Each source is a policy the registry scans for agent NFTs, with the Blockfrost project
-              key it scans with.
+              Each source identifies a policy the registry scans for agent NFTs on a Cardano
+              network.
             </p>
           </div>
           <Button onClick={() => openForm(null)}>

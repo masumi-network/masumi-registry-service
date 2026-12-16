@@ -145,7 +145,7 @@ export function SourceFormDialog({
 
           <div className="space-y-1.5">
             <Label htmlFor="source-key">
-              {isEdit ? 'New Blockfrost project key' : 'Blockfrost project key'}
+              {isEdit ? 'New provider key or marker' : 'Provider key or marker'}
             </Label>
             <Input
               id="source-key"
@@ -159,8 +159,14 @@ export function SourceFormDialog({
                   : undefined
               }
               aria-invalid={errors.rpcProviderApiKey ? true : undefined}
-              aria-describedby={errors.rpcProviderApiKey ? 'source-key-error' : undefined}
+              aria-describedby={
+                errors.rpcProviderApiKey ? 'source-key-help source-key-error' : 'source-key-help'
+              }
             />
+            <p id="source-key-help" className="text-xs text-muted-foreground">
+              Enter the Blockfrost project ID or a marker for the provider configured on the server,
+              such as <code>{(source?.network ?? network).toLowerCase()}:koios</code>.
+            </p>
             <FieldError id="source-key-error" message={errors.rpcProviderApiKey} />
           </div>
 

@@ -30,7 +30,7 @@ export function validateNewSource(
     errors.policyId = `This policy is already a source on ${draft.network}.`;
   }
   if (!draft.rpcProviderApiKey.trim()) {
-    errors.rpcProviderApiKey = 'The registry needs a Blockfrost project key to scan the chain.';
+    errors.rpcProviderApiKey = 'Enter a provider key or network marker.';
   }
   return errors;
 }

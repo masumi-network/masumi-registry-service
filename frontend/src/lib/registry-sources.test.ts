@@ -25,7 +25,7 @@ describe('validateNewSource', () => {
     assert.deepEqual(validateNewSource(draft({ policyId: 'A'.repeat(56) }), []), {});
   });
 
-  it('requires the Blockfrost key', () => {
+  it('requires a provider key or network marker', () => {
     assert.ok(validateNewSource(draft({ rpcProviderApiKey: '  ' }), []).rpcProviderApiKey);
   });
 

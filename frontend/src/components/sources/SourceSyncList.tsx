@@ -4,8 +4,18 @@ import { shortId } from '@/lib/api-keys';
 import { classifyAuthError } from '@/lib/auth/errors';
 import { useRegistrySources } from '@/lib/queries/useRegistrySources';
 
-/** How far the sync has read a source's policy: the Blockfrost page and last transaction. */
+/** Koios tracks a timestamp. Blockfrost tracks the page and last transaction. */
 export function SyncPosition({ source }: { source: RegistrySource }) {
+  if (source.latestIdentifier?.startsWith('koios:')) {
+    return (
+      <span className="tabular-nums">
+        Koios cursor
+        <span className="block font-mono text-xs text-muted-foreground">
+          {source.latestIdentifier.slice('koios:'.length)}
+        </span>
+      </span>
+    );
+  }
   return (
     <span className="tabular-nums">
       Page {source.latestPage}
