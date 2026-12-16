@@ -73,14 +73,17 @@ const fixedSource = {
   },
 };
 
-function pageOf(entries: Array<{ id: string; spec: unknown }>) {
+function pageOf(
+  entries: Array<{ id: string; spec: unknown; x402ResourcesUrl?: string }>
+) {
   return entries.map((entry) => ({
     id: entry.id,
     spec: entry.spec as never,
+    x402ResourcesUrl: entry.x402ResourcesUrl ?? null,
   }));
 }
 
-function givenEntries(entries: Array<{ id: string; spec: unknown }>) {
+function givenEntries(entries: Parameters<typeof pageOf>[0]) {
   repo.listProbeableEntries
     .mockResolvedValueOnce(pageOf(entries))
     .mockResolvedValue([]);
@@ -269,6 +272,26 @@ describe('updateX402Probes', () => {
     expect(
       saved().every((record) => resources.indexOf(record.resource) < 100)
     ).toBe(true);
+  });
+
+  it('reads discovery paths relative to the document and skips non-GET resources', async () => {
+    givenEntries([
+      {
+        id: 'e1',
+        x402ResourcesUrl: 'https://a.example/.well-known/x402',
+        spec: {
+          endpoints: [
+            'GET /v1/summarize',
+            { url: R2 },
+            'POST /create',
+            { path: '/submit', method: 'post' },
+          ],
+        },
+      },
+    ]);
+    get.mockResolvedValue(payable());
+    await updateX402Probes();
+    expect(get.mock.calls.map(([url]) => url)).toEqual([R1, R2]);
   });
 
   it('probes equivalent URLs once and skips ones it cannot store', async () => {

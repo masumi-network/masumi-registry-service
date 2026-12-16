@@ -134,3 +134,101 @@ describe('numeric configuration', () => {
     ).toThrow(/RANKING_WEIGHT_\*/);
   });
 });
+
+describe('Blockfrost base URL configuration', () => {
+  it('leaves the SDK default in place when unset or blank', () => {
+    expect(loadConfig({}).BLOCKFROST_BASE_URLS).toEqual({
+      preprod: undefined,
+      mainnet: undefined,
+    });
+    expect(
+      loadConfig({ BLOCKFROST_BASE_URL_PREPROD: '  ' }).BLOCKFROST_BASE_URLS
+    ).toEqual({ preprod: undefined, mainnet: undefined });
+  });
+
+  it('keeps the full API root and drops trailing slashes', () => {
+    expect(
+      loadConfig({
+        BLOCKFROST_BASE_URL_PREPROD:
+          'https://preprod.insight.iagon.com/api/v0/',
+        BLOCKFROST_BASE_URL_MAINNET: 'http://localhost:8080',
+      }).BLOCKFROST_BASE_URLS
+    ).toEqual({
+      preprod: 'https://preprod.insight.iagon.com/api/v0',
+      mainnet: 'http://localhost:8080',
+    });
+  });
+
+  it.each([
+    'not a url',
+    'ftp://example.com/api/v0',
+    'https://user:pass@example.com/api/v0',
+    'https://example.com/api/v0?key=secret',
+    'https://example.com/api/v0#frag',
+  ])('rejects %s without echoing the value', (value) => {
+    let message = '';
+    try {
+      loadConfig({ BLOCKFROST_BASE_URL_MAINNET: value });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(
+      /^Invalid BLOCKFROST_BASE_URL_MAINNET ENV variable/
+    );
+    expect(message).not.toContain('secret');
+    expect(message).not.toContain('pass');
+  });
+});
+
+describe('Koios provider configuration', () => {
+  it('defaults to Blockfrost and the public Koios roots', () => {
+    const config = loadConfig({});
+    expect(config.CARDANO_PROVIDERS).toEqual({
+      preprod: 'blockfrost',
+      mainnet: 'blockfrost',
+    });
+    expect(config.KOIOS.baseUrls).toEqual({
+      preprod: 'https://preprod.koios.rest/api/v1',
+      mainnet: 'https://api.koios.rest/api/v1',
+    });
+    expect(config.KOIOS.apiKeys).toEqual({
+      preprod: undefined,
+      mainnet: undefined,
+    });
+  });
+
+  it('selects the provider per network, ignoring case and whitespace', () => {
+    expect(
+      loadConfig({
+        CARDANO_PROVIDER_PREPROD: ' Koios ',
+        CARDANO_PROVIDER_MAINNET: 'blockfrost',
+      }).CARDANO_PROVIDERS
+    ).toEqual({ preprod: 'koios', mainnet: 'blockfrost' });
+  });
+
+  it('rejects an unknown provider', () => {
+    expect(() => loadConfig({ CARDANO_PROVIDER_MAINNET: 'ogmios' })).toThrow(
+      /^Invalid CARDANO_PROVIDER_MAINNET ENV variable/
+    );
+  });
+
+  it('accepts a self-hosted Koios root and optional keys', () => {
+    const config = loadConfig({
+      KOIOS_BASE_URL_PREPROD: 'http://localhost:8053/api/v1/',
+      KOIOS_API_KEY_PREPROD: ' tok.en-1 ',
+    });
+    expect(config.KOIOS.baseUrls.preprod).toBe('http://localhost:8053/api/v1');
+    expect(config.KOIOS.apiKeys.preprod).toBe('tok.en-1');
+  });
+
+  it('rejects a malformed key without echoing it', () => {
+    let message = '';
+    try {
+      loadConfig({ KOIOS_API_KEY_MAINNET: 'leaky-tok en' });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/^Invalid KOIOS_API_KEY_MAINNET ENV variable/);
+    expect(message).not.toContain('leaky');
+  });
+});
