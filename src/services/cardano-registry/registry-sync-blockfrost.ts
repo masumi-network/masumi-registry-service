@@ -1,4 +1,8 @@
 import { $Enums } from '@prisma/client';
+import {
+  getBlockfrostApiRoot,
+  resolveBlockfrostProjectId,
+} from '@/utils/blockfrost/api-root';
 
 type ScriptRedeemer = {
   tx_hash: string;
@@ -19,10 +23,12 @@ export async function getScriptsRedeemers(
   page: number
 ) {
   const result = await fetch(
-    `https://cardano-${network == $Enums.Network.Mainnet ? 'mainnet' : 'preprod'}.blockfrost.io/api/v0/scripts/${policyId}/redeemers?count=100&page=${page}&order=asc`,
+    `${getBlockfrostApiRoot(network)}/scripts/${policyId}/redeemers?count=100&page=${page}&order=asc`,
     {
+      redirect: 'error',
+      signal: AbortSignal.timeout(20000),
       headers: {
-        project_id: blockfrostToken,
+        project_id: resolveBlockfrostProjectId(network, blockfrostToken),
       },
     }
   );

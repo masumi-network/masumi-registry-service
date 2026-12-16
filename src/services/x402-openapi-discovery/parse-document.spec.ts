@@ -15,6 +15,7 @@ describe('parseDiscoveredDocument', () => {
     expect(parseDiscoveredDocument(JSON.stringify(DOC), budget())).toEqual({
       outcome: 'valid',
       spec: DOC,
+      format: 'OpenApi',
     });
   });
 

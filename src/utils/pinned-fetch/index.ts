@@ -10,7 +10,7 @@ const PINNED_GET_TIMEOUT_MS = 10_000;
 const PINNED_GET_MAX_BODY_BYTES = 64 * 1024;
 const DEFAULT_ACCEPT = 'application/json';
 // A payment challenge is the only body the x402 probe reads.
-const DEFAULT_READ_BODY_FOR: readonly number[] = [402];
+const DEFAULT_READ_BODY_FOR = (status: number) => status === 402;
 // A hostname can resolve to thousands of addresses: one probe must not become
 // a connection attempt to each of them.
 const MAX_ADDRESSES_TRIED = 2;
@@ -48,7 +48,7 @@ function flattenHeaders(raw: IncomingHttpHeaders): Record<string, string> {
 
 interface GetLimits {
   maxBodyBytes: number;
-  readBodyFor: readonly number[];
+  readBodyFor: (status: number) => boolean;
   accept: string;
 }
 
@@ -81,10 +81,19 @@ function getAtAddress(
         void (async () => {
           const status = response.statusCode ?? 0;
           const headers = flattenHeaders(response.headers);
-          // Only the statuses the caller asked for carry a body worth reading
-          // (by default just a 402 challenge). Anything else, including a
-          // redirect, which is never followed, is just a status.
-          if (!readBodyFor.includes(status)) {
+          // Bodies are only read for statuses the caller wants (a 402
+          // challenge by default). Anything else, including a redirect which is
+          // never followed, is just a status.
+          let wantBody: boolean;
+          try {
+            wantBody = readBodyFor(status);
+          } catch (error) {
+            reject(error);
+            response.destroy();
+            req.destroy();
+            return;
+          }
+          if (!wantBody) {
             response.destroy();
             resolve({ ok: true, status, headers, body: '' });
             return;
@@ -158,7 +167,7 @@ export async function pinnedGet(
   options: {
     timeoutMs?: number;
     maxBodyBytes?: number;
-    readBodyFor?: readonly number[];
+    readBodyFor?: (status: number) => boolean;
     accept?: string;
   } = {}
 ): Promise<PinnedGetResult> {

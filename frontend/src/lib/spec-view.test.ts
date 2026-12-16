@@ -83,6 +83,106 @@ describe('readX402', () => {
   });
 });
 
+describe('readX402 discovery JSON', () => {
+  it('reads URL, path and object entries only when the format is X402Discovery', () => {
+    const spec = {
+      version: 1,
+      endpoints: ['/forecast/btc', { url: 'https://a/r', method: 'POST' }, { method: 'GET' }],
+    };
+    const view = readX402(spec, 'X402Discovery');
+    assert.deepEqual(
+      view?.resources.map((r) => [r.resource, r.method]),
+      [
+        ['/forecast/btc', undefined],
+        ['https://a/r', 'POST'],
+      ],
+    );
+    assert.equal(view?.x402Version, 1);
+    // The same JSON is not a Masumi manifest, so without the format it is unreadable.
+    assert.equal(readX402(spec), null);
+  });
+
+  it('splits a Bazaar schema into its input and output parts', () => {
+    const input = { type: 'object', properties: { q: { type: 'string' } } };
+    const output = { type: 'object' };
+    const spec = {
+      items: [
+        {
+          resource: 'https://a/r',
+          extensions: { bazaar: { schema: { type: 'object', properties: { input, output } } } },
+        },
+      ],
+    };
+    const [resource] = readX402(spec, 'X402Discovery')?.resources ?? [];
+    assert.deepEqual(resource?.inputSchema, input);
+    assert.deepEqual(resource?.outputSchema, output);
+    // $refs in the split parts resolve against the Bazaar wrapper.
+    assert.deepEqual(resource?.outputRoot, spec.items[0].extensions.bazaar.schema);
+  });
+
+  it('keeps a flat Bazaar schema whole when a field is merely named output', () => {
+    const schema = {
+      type: 'object',
+      properties: { prompt: { type: 'string' }, output: { type: 'string', enum: ['json'] } },
+    };
+    const spec = { items: [{ resource: 'https://a/r', extensions: { bazaar: { schema } } }] };
+    const [resource] = readX402(spec, 'X402Discovery')?.resources ?? [];
+    assert.deepEqual(resource?.inputSchema, schema);
+    assert.equal(resource?.outputSchema, undefined);
+  });
+
+  it('lets a direct schema win over the Bazaar one, also when it is a boolean', () => {
+    const spec = {
+      items: [
+        {
+          resource: 'https://a/r',
+          outputSchema: false,
+          extensions: {
+            bazaar: { schema: { properties: { output: { type: 'object' } } } },
+          },
+        },
+      ],
+    };
+    const [resource] = readX402(spec, 'X402Discovery')?.resources ?? [];
+    assert.equal(resource?.outputSchema, undefined);
+  });
+
+  it('keeps a flat Bazaar schema whole when a field named output is a boolean', () => {
+    const schema = { properties: { prompt: { type: 'string' }, output: false } };
+    const spec = { items: [{ resource: 'https://a/r', extensions: { bazaar: { schema } } }] };
+    const [resource] = readX402(spec, 'X402Discovery')?.resources ?? [];
+    assert.deepEqual(resource?.inputSchema, schema);
+  });
+
+  it('keeps a flat Bazaar schema whole when a field named output is an object', () => {
+    const schema = {
+      properties: { prompt: { type: 'string' }, output: { type: 'object' } },
+    };
+    const spec = { items: [{ resource: 'https://a/r', extensions: { bazaar: { schema } } }] };
+    const [resource] = readX402(spec, 'X402Discovery')?.resources ?? [];
+    assert.deepEqual(resource?.inputSchema, schema);
+  });
+
+  it('takes the method from another target when the shown one has none', () => {
+    const spec = { items: [{ resource: 'https://agent.example/v1', path: 'POST /v1' }] };
+    const [resource] = readX402(spec, 'X402Discovery')?.resources ?? [];
+    assert.equal(resource?.method, 'POST');
+  });
+
+  it('does not show a Bazaar envelope with a boolean output as input', () => {
+    const spec = {
+      items: [
+        {
+          resource: 'https://a/r',
+          extensions: { bazaar: { schema: { properties: { output: false } } } },
+        },
+      ],
+    };
+    const [resource] = readX402(spec, 'X402Discovery')?.resources ?? [];
+    assert.equal(resource?.inputSchema, undefined);
+  });
+});
+
 describe('readAgentCard', () => {
   it('needs a name and ignores non-string protocol versions', () => {
     assert.equal(readAgentCard({}), null);

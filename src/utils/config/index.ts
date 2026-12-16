@@ -44,6 +44,68 @@ function readNumberEnv(
   return value;
 }
 
+// Reads an optional http(s) base URL env var. Unset or blank means "use the
+// provider default". The value is never echoed in errors because a provider
+// may embed a key in the host or path.
+function readBaseUrlEnv(name: string): string | undefined {
+  const trimmed = process.env[name]?.trim() ?? '';
+  if (trimmed === '') return undefined;
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    throw new Error(`Invalid ${name} ENV variable: expected an http(s) URL`);
+  }
+  if (
+    (url.protocol !== 'https:' &&
+      !(
+        url.protocol === 'http:' &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+      )) ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.search !== '' ||
+    url.hash !== ''
+  ) {
+    throw new Error(
+      `Invalid ${name} ENV variable: expected an http(s) URL without credentials, query or fragment`
+    );
+  }
+  return url.toString().replace(/\/+$/, '');
+}
+
+// The facilitator whose catalog is queried to discover an address's x402 APIs.
+// Fixed by the operator, never by a caller, so the endpoint is no open proxy.
+const DEFAULT_X402_DISCOVERY_FACILITATOR_URL =
+  'https://api.cdp.coinbase.com/platform/v2/x402';
+
+// Reads an https base URL env var (default port, no credentials, query or
+// fragment), falling back only when unset. Rejects anything else at startup.
+function readHttpsBaseUrlEnv(name: string, fallback: string): string {
+  const raw = process.env[name];
+  const value = raw === undefined ? fallback : raw.trim();
+  try {
+    const url = new URL(value);
+    if (
+      // URL drops an empty "?" or "#" and reads "\\" as "/": reject the raw text.
+      !/[?#\\]/.test(value) &&
+      url.protocol === 'https:' &&
+      url.port === '' &&
+      url.username === '' &&
+      url.password === '' &&
+      url.search === '' &&
+      url.hash === ''
+    ) {
+      return value.replace(/\/+$/, '');
+    }
+  } catch {
+    // Falls through to the error below.
+  }
+  throw new Error(
+    `Invalid ${name} ENV variable: expected an https URL without port, credentials, query or fragment`
+  );
+}
+
 const updateCardanoRegistryInterval = readNumberEnv(
   'UPDATE_CARDANO_REGISTRY_INTERVAL',
   50,
@@ -83,6 +145,7 @@ const updateX402ProbeInterval = readNumberEnv(
   3600,
   { min: 300, max: MAX_TIMER_SECONDS }
 );
+
 // An API's OpenAPI document changes rarely and each origin costs several
 // requests, so this runs far less often than the probe.
 const updateX402OpenApiDiscoveryInterval = readNumberEnv(
@@ -110,11 +173,75 @@ const rankingWeights = {
 if (Object.values(rankingWeights).reduce((sum, weight) => sum + weight, 0) <= 0)
   throw new Error('Invalid RANKING_WEIGHT_* ENV variables');
 
+const x402DiscoveryFacilitatorUrl = readHttpsBaseUrlEnv(
+  'X402_DISCOVERY_FACILITATOR_URL',
+  DEFAULT_X402_DISCOVERY_FACILITATOR_URL
+);
+
 const corsAllowedOrigins = parseCorsAllowedOrigins(
   process.env.CORS_ALLOWED_ORIGINS
 );
 
+// Full Blockfrost-compatible API roots (including the version path, e.g.
+// https://preprod.insight.iagon.com/api/v0). Unset keeps the Blockfrost SDK
+// default for that network.
+const blockfrostBaseUrls = {
+  preprod: readBaseUrlEnv('BLOCKFROST_BASE_URL_PREPROD'),
+  mainnet: readBaseUrlEnv('BLOCKFROST_BASE_URL_MAINNET'),
+};
+
+// Chain data provider per network. Blockfrost (or a Blockfrost-compatible
+// API) stays the default; Koios is opt-in and needs no database change.
+type CardanoProvider = 'blockfrost' | 'koios';
+
+function readProviderEnv(name: string): CardanoProvider {
+  const trimmed = process.env[name]?.trim().toLowerCase() ?? '';
+  if (trimmed === '') return 'blockfrost';
+  if (trimmed === 'blockfrost' || trimmed === 'koios') return trimmed;
+  throw new Error(
+    `Invalid ${name} ENV variable: expected "blockfrost" or "koios"`
+  );
+}
+
+// Optional secret, sent as a bearer token. Never echoed, to keep it out of
+// startup errors and logs.
+function readSecretEnv(name: string): string | undefined {
+  const trimmed = process.env[name]?.trim() ?? '';
+  if (trimmed === '') return undefined;
+  if (!/^[\x21-\x7e]+$/.test(trimmed)) {
+    throw new Error(
+      `Invalid ${name} ENV variable: expected a token without whitespace or control characters`
+    );
+  }
+  return trimmed;
+}
+
+const cardanoProviders = {
+  preprod: readProviderEnv('CARDANO_PROVIDER_PREPROD'),
+  mainnet: readProviderEnv('CARDANO_PROVIDER_MAINNET'),
+};
+
+// Koios API roots including the version path. The defaults are the public
+// community endpoints (https://api.koios.rest, https://preprod.koios.rest).
+const koios = {
+  baseUrls: {
+    preprod:
+      readBaseUrlEnv('KOIOS_BASE_URL_PREPROD') ??
+      'https://preprod.koios.rest/api/v1',
+    mainnet:
+      readBaseUrlEnv('KOIOS_BASE_URL_MAINNET') ??
+      'https://api.koios.rest/api/v1',
+  },
+  apiKeys: {
+    preprod: readSecretEnv('KOIOS_API_KEY_PREPROD'),
+    mainnet: readSecretEnv('KOIOS_API_KEY_MAINNET'),
+  },
+};
+
 export const CONFIG = {
+  BLOCKFROST_BASE_URLS: blockfrostBaseUrls,
+  CARDANO_PROVIDERS: cardanoProviders,
+  KOIOS: koios,
   PORT: process.env.PORT ?? '3000',
   DATABASE_URL: process.env.DATABASE_URL,
   CORS_ALLOWED_ORIGINS: corsAllowedOrigins,
@@ -123,6 +250,7 @@ export const CONFIG = {
   UPDATE_PURCHASE_INDEX_INTERVAL: updatePurchaseIndexInterval,
   UPDATE_X402_PROBE_INTERVAL: updateX402ProbeInterval,
   UPDATE_X402_OPENAPI_DISCOVERY_INTERVAL: updateX402OpenApiDiscoveryInterval,
+  X402_DISCOVERY_FACILITATOR_URL: x402DiscoveryFacilitatorUrl,
   RANKING_WEIGHTS: rankingWeights,
   VERSION: '0.1.2',
   DB_CONNECTION_TIMEOUT: dbConnectionTimeout,

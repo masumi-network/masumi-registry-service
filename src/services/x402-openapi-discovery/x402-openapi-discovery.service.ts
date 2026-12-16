@@ -99,7 +99,7 @@ async function discoverOrigin(
   for (const url of openApiCandidateUrls(origin, advertised)) {
     if (isStopped()) return null;
     const response = await pinnedGet(url, {
-      readBodyFor: [200],
+      readBodyFor: (status) => status === 200,
       accept: DOCUMENT_ACCEPT,
       maxBodyBytes: MAX_DOCUMENT_BYTES,
     });
@@ -168,7 +168,7 @@ async function collectTargets(): Promise<Target[]> {
     }
 
     for (const entry of page) {
-      const resources = manifestResources(entry.spec);
+      const resources = manifestResources(entry);
       if (resources == null) continue;
       const origins = originsOf(resources, MAX_ORIGINS_PER_ENTRY);
       const checked = known.get(entry.id) ?? new Map<string, Date>();

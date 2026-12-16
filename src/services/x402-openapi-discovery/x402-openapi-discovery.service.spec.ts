@@ -112,7 +112,8 @@ describe('updateX402OpenApiDiscoveries', () => {
     const [, options] = get.mock.calls.find(
       ([url]) => url === `${ORIGIN}/openapi.json`
     )!;
-    expect(options.readBodyFor).toEqual([200]);
+    expect(options.readBodyFor?.(200)).toBe(true);
+    expect(options.readBodyFor?.(404)).toBe(false);
     expect(options.accept).toContain('application/yaml');
   });
 

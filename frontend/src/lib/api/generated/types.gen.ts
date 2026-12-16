@@ -70,6 +70,10 @@ export type PaymentInformation = {
     apiBaseUrl: string | null;
     openApiSpecUrl: string | null;
     x402ResourcesUrl: string | null;
+    /**
+     * Format of the last valid spec: OpenApi, X402Manifest (Masumi x402 resource manifest), X402Discovery (plain x402 discovery JSON such as /.well-known/x402) or A2AAgentCard. Null for Standard entries and before the first successful validation.
+     */
+    specFormat: 'OpenApi' | 'X402Manifest' | 'X402Discovery' | 'A2AAgentCard' | null;
     A2A: {
         agentCardUrl: string;
         protocolVersions: Array<string>;
@@ -106,6 +110,10 @@ export type RegistryEntry = {
     apiBaseUrl: string | null;
     openApiSpecUrl: string | null;
     x402ResourcesUrl: string | null;
+    /**
+     * Format of the last valid spec: OpenApi, X402Manifest (Masumi x402 resource manifest), X402Discovery (plain x402 discovery JSON such as /.well-known/x402) or A2AAgentCard. Null for Standard entries and before the first successful validation.
+     */
+    specFormat: 'OpenApi' | 'X402Manifest' | 'X402Discovery' | 'A2AAgentCard' | null;
     authorName: string | null;
     authorOrganization: string | null;
     authorContactEmail: string | null;
@@ -296,6 +304,7 @@ export type RegistryEntrySpec = {
     type: 'Standard' | 'OpenApi' | 'X402' | 'A2A';
     status: 'Online' | 'Offline' | 'Deregistered' | 'Invalid';
     specValidatedAt: Date | null;
+    specFormat: 'OpenApi' | 'X402Manifest' | 'X402Discovery' | 'A2AAgentCard' | null;
     spec?: unknown;
 };
 
@@ -331,6 +340,86 @@ export type RegistryEntryX402Probes = {
         mismatches: Array<string>;
         reason: string | null;
         checkedAt: Date;
+    }>;
+};
+
+export type X402Discovery = {
+    payTo: string;
+    /**
+     * The facilitator holds more resources than were read
+     */
+    truncated: boolean;
+    /**
+     * X402 registry entries that already sell to this address
+     */
+    registeredEntries: Array<{
+        assetIdentifier: string;
+        network: 'Preprod' | 'Mainnet';
+        status: 'Online' | 'Offline' | 'Deregistered' | 'Invalid';
+    }>;
+    candidates: Array<{
+        host: string;
+        serviceName: string | null;
+        networks: Array<string>;
+        /**
+         * A registry entry already lists one of these resources
+         */
+        registered: boolean;
+        manifestValid: boolean;
+        /**
+         * A manifest the registry would accept; host it and register its URL as x402ResourcesUrl
+         */
+        suggestedManifest: {
+            x402Version: number;
+            resources: Array<{
+                resource: string;
+                type: 'http';
+                description?: string;
+                inputSchema?: {
+                    [key: string]: unknown;
+                };
+                outputSchema?: {
+                    [key: string]: unknown;
+                };
+            }>;
+        } | null;
+        resources: Array<{
+            resource: string;
+            method: string | null;
+            description: string | null;
+            serviceName: string | null;
+            tags: Array<string>;
+            x402Version: number | null;
+            accepts: Array<{
+                scheme: string;
+                network: string;
+                /**
+                 * Atomic units
+                 */
+                amount: string;
+                asset: string;
+                payTo: string;
+                maxTimeoutSeconds: number | null;
+                extra: {
+                    [key: string]: string | number | boolean;
+                } | null;
+            }>;
+            inputSchema: {
+                [key: string]: unknown;
+            } | null;
+            outputSchema: {
+                [key: string]: unknown;
+            } | null;
+            lastUpdated: string | null;
+            /**
+             * Usage reported by the facilitator over the last 30 days
+             */
+            quality: {
+                l30DaysTotalCalls: number;
+                l30DaysUniquePayers: number;
+                lastCalledAt: string | null;
+            } | null;
+        }>;
     }>;
 };
 
@@ -743,6 +832,57 @@ export type GetRegistryEntryX402ProbesResponses = {
 };
 
 export type GetRegistryEntryX402ProbesResponse = GetRegistryEntryX402ProbesResponses[keyof GetRegistryEntryX402ProbesResponses];
+
+export type GetX402DiscoveryData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * The seller address (payTo) to look up in the facilitator catalog
+         */
+        payTo: string;
+        /**
+         * Only return resources payable on this network, e.g. eip155:8453 (Base)
+         */
+        caip2Network?: string;
+    };
+    url: '/x402-discovery/';
+};
+
+export type GetX402DiscoveryErrors = {
+    /**
+     * Bad Request (possible parameters missing or invalid)
+     */
+    400: unknown;
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Too many uncached facilitator lookups right now; retry shortly
+     */
+    429: unknown;
+    /**
+     * Internal Server Error
+     */
+    500: unknown;
+    /**
+     * The configured x402 facilitator could not be queried
+     */
+    502: unknown;
+};
+
+export type GetX402DiscoveryResponses = {
+    /**
+     * Candidate agents discovered for the address
+     */
+    200: {
+        data: X402Discovery;
+        status: string;
+    };
+};
+
+export type GetX402DiscoveryResponse = GetX402DiscoveryResponses[keyof GetX402DiscoveryResponses];
 
 export type GetRegistryEntryX402OpenapiData = {
     body?: never;

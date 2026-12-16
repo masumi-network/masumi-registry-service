@@ -44,7 +44,7 @@ async function listProbeableEntries(params: {
       status: $Enums.Status.Online,
       ...(params.afterId != null ? { id: { gt: params.afterId } } : {}),
     },
-    select: { id: true, spec: true },
+    select: { id: true, spec: true, x402ResourcesUrl: true },
     orderBy: { id: 'asc' },
     take: params.take,
   });

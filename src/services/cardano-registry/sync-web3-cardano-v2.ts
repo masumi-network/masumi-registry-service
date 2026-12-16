@@ -5,6 +5,7 @@ import { healthCheckService, uptimeTracking } from '@/services/health-check';
 import {
   checkSpecEntry,
   specCachePatch,
+  SPEC_CACHE_RESET,
 } from '@/services/health-check/spec-entry-check';
 import { logger } from '@/utils/logger';
 import { DEFAULTS } from '@/utils/config';
@@ -117,7 +118,12 @@ export async function syncWeb3CardanoV2RegistryEntry(params: {
 
   const sharedQuery = {
     status,
-    ...specCachePatch(cardCheck ?? {}),
+    // New metadata: drop the old snapshot unless the card check just cached
+    // a new one.
+    ...specCachePatch({
+      spec: cardCheck?.spec ?? SPEC_CACHE_RESET.spec,
+      specFormat: cardCheck?.specFormat ?? SPEC_CACHE_RESET.specFormat,
+    }),
     name: metadataStringConvert(metadata.name)!,
     description: metadataStringConvert(metadata.description),
     type: entryType,
