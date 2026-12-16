@@ -213,16 +213,20 @@ export function x402Resources(
     const parsed = discoveryEntrySchema.safeParse(item);
     if (!parsed.success) continue;
     const value = parsed.data;
-    const target =
+    const targets =
       typeof value === 'string'
-        ? value
-        : (value.resource ?? value.url ?? value.path);
+        ? [value]
+        : [value.resource, value.url, value.path];
+    const target = targets.find((url) => url != null);
     if (!target || (typeof value !== 'string' && value.type === 'mcp'))
       continue;
-    const method =
-      target.match(/^([A-Z]+) /)?.[1] ??
-      (typeof value === 'string' ? undefined : value.method?.toUpperCase());
-    if (getOnly && method && method !== 'GET') continue;
+    // A method can be attached to a second field, e.g. {url, path: 'POST /submit'}.
+    if (getOnly) {
+      const explicit =
+        typeof value === 'string' ? undefined : value.method?.toUpperCase();
+      if (explicit && explicit !== 'GET') continue;
+      if (targets.some((url) => url && /^(?!GET )[A-Z]+ /.test(url))) continue;
+    }
     const url = target.replace(/^[A-Z]+ /, '');
     if (url.startsWith('/')) {
       if (!entry.x402ResourcesUrl || !URL.canParse(url, entry.x402ResourcesUrl))
