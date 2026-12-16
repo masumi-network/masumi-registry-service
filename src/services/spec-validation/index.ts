@@ -383,13 +383,48 @@ async function fetchSpecBody(url: string): Promise<FetchResult> {
   }
 }
 
-function parseJsonOrYaml(body: string): unknown {
+interface ParseOptions {
+  /** false: the body must be JSON (an untrusted body is never YAML-parsed). */
+  allowYaml?: boolean;
+  /** Aliases the YAML parser may resolve; the library default is 100. */
+  maxAliasCount?: number;
+}
+
+function parseJsonOrYaml(
+  body: string,
+  { allowYaml = true, maxAliasCount }: ParseOptions
+): unknown {
   try {
     return JSON.parse(body);
-  } catch {
+  } catch (error) {
+    if (!allowYaml) throw error;
     // OpenAPI documents are commonly YAML; fall back before giving up.
-    return parseYaml(body);
+    return parseYaml(body, { maxAliasCount });
   }
+}
+
+/** Structurally validate an OpenAPI 3.0/3.1 document body (JSON or YAML). */
+export function parseOpenApiDocument(
+  body: string,
+  options: ParseOptions = {}
+): SpecValidationOutcome {
+  let parsed: unknown;
+  try {
+    parsed = parseJsonOrYaml(body, options);
+  } catch (error) {
+    return {
+      outcome: 'invalid',
+      reason: `${options.allowYaml === false ? 'not JSON' : 'not JSON or YAML'}: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+  const result = openApiDocumentSchema.safeParse(parsed);
+  if (!result.success) {
+    return {
+      outcome: 'invalid',
+      reason: `not a valid OpenAPI document: ${result.error.issues[0]?.message ?? 'unknown'}`,
+    };
+  }
+  return { outcome: 'valid', spec: parsed, format: $Enums.SpecFormat.OpenApi };
 }
 
 /** Fetch + structurally validate an OpenAPI 3.0/3.1 document (JSON or YAML). */
@@ -403,23 +438,7 @@ export async function validateOpenApiSpec(
       reason: fetched.reason,
     };
   }
-  let parsed: unknown;
-  try {
-    parsed = parseJsonOrYaml(fetched.body);
-  } catch (error) {
-    return {
-      outcome: 'invalid',
-      reason: `not JSON or YAML: ${error instanceof Error ? error.message : String(error)}`,
-    };
-  }
-  const result = openApiDocumentSchema.safeParse(parsed);
-  if (!result.success) {
-    return {
-      outcome: 'invalid',
-      reason: `not a valid OpenAPI document: ${result.error.issues[0]?.message ?? 'unknown'}`,
-    };
-  }
-  return { outcome: 'valid', spec: parsed, format: $Enums.SpecFormat.OpenApi };
+  return parseOpenApiDocument(fetched.body);
 }
 
 /**
@@ -448,6 +467,10 @@ export async function validateX402Manifest(
       reason: `manifest is not JSON: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
+  return checkX402Manifest(parsed);
+}
+
+export function checkX402Manifest(parsed: unknown): SpecValidationOutcome {
   if (hasDiscoveryMarkers(parsed)) {
     const discoveryError = validateX402Discovery(parsed);
     return discoveryError == null

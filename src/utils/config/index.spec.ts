@@ -6,6 +6,7 @@ const NUMERIC_VARS = [
   'UPDATE_HEALTH_CHECK_INTERVAL',
   'UPDATE_PURCHASE_INDEX_INTERVAL',
   'UPDATE_X402_PROBE_INTERVAL',
+  'UPDATE_X402_OPENAPI_DISCOVERY_INTERVAL',
   'DB_CONNECTION_TIMEOUT',
   'DB_CONNECTION_POOL_LIMIT',
   'DB_STAEMENT_TIMEOUT',
@@ -35,6 +36,7 @@ describe('numeric configuration', () => {
       UPDATE_HEALTH_CHECK_INTERVAL: 100,
       UPDATE_PURCHASE_INDEX_INTERVAL: 300,
       UPDATE_X402_PROBE_INTERVAL: 3600,
+      UPDATE_X402_OPENAPI_DISCOVERY_INTERVAL: 21600,
       RANKING_WEIGHTS: { distinctBuyers: 0.6, uptime: 0.3, lineageAge: 0.1 },
       DB_CONNECTION_TIMEOUT: 20,
       DB_CONNECTION_POOL_LIMIT: 5,
@@ -113,6 +115,49 @@ describe('numeric configuration', () => {
     expect(loadConfig({ UPDATE_X402_PROBE_INTERVAL: '300' })).toMatchObject({
       UPDATE_X402_PROBE_INTERVAL: 300,
     });
+  });
+
+  describe('X402_DISCOVERY_FACILITATOR_URL', () => {
+    it('defaults to the Coinbase CDP facilitator', () => {
+      expect(loadConfig({})).toMatchObject({
+        X402_DISCOVERY_FACILITATOR_URL:
+          'https://api.cdp.coinbase.com/platform/v2/x402',
+      });
+    });
+
+    it('accepts an https url and drops a trailing slash', () => {
+      expect(
+        loadConfig({
+          X402_DISCOVERY_FACILITATOR_URL: 'https://facilitator.example/x402/',
+        })
+      ).toMatchObject({
+        X402_DISCOVERY_FACILITATOR_URL: 'https://facilitator.example/x402',
+      });
+    });
+
+    it.each([
+      ['http', 'http://facilitator.example'],
+      ['garbage', 'not a url'],
+      ['userinfo', 'https://user:pw@facilitator.example'],
+      ['a query string', 'https://facilitator.example/x?a=1'],
+      ['a custom port', 'https://facilitator.example:8443'],
+      ['an empty query', 'https://facilitator.example/x?'],
+      ['an empty fragment', 'https://facilitator.example/x#'],
+      ['a backslash', 'https://facilitator.example\\@evil.example'],
+    ])('rejects %s and names the variable', (_label, value) => {
+      expect(() =>
+        loadConfig({ X402_DISCOVERY_FACILITATOR_URL: value })
+      ).toThrow(/^Invalid X402_DISCOVERY_FACILITATOR_URL ENV variable/);
+    });
+  });
+
+  it('keeps the x402 OpenAPI discovery interval at least five minutes', () => {
+    expect(() =>
+      loadConfig({ UPDATE_X402_OPENAPI_DISCOVERY_INTERVAL: '299' })
+    ).toThrow(/UPDATE_X402_OPENAPI_DISCOVERY_INTERVAL/);
+    expect(
+      loadConfig({ UPDATE_X402_OPENAPI_DISCOVERY_INTERVAL: '300' })
+    ).toMatchObject({ UPDATE_X402_OPENAPI_DISCOVERY_INTERVAL: 300 });
   });
 
   it('requires a whole number of pool connections', () => {
