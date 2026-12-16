@@ -197,6 +197,48 @@ function discoveryEntries(doc: unknown): unknown[] | null {
   return null;
 }
 
+// Read the declared URLs from the original cached document. A URL schema
+// normalizes tabs and newlines, so its transformed output is not the stored URL.
+export function x402Resources(
+  entry: {
+    spec: unknown;
+    x402ResourcesUrl: string | null;
+  },
+  getOnly = false
+): string[] | null {
+  const list = discoveryEntries(entry.spec);
+  if (!list) return null;
+  const resources: string[] = [];
+  for (const item of list) {
+    const parsed = discoveryEntrySchema.safeParse(item);
+    if (!parsed.success) continue;
+    const value = parsed.data;
+    const targets =
+      typeof value === 'string'
+        ? [value]
+        : [value.resource, value.url, value.path];
+    const target = targets.find((url) => url != null);
+    if (!target || (typeof value !== 'string' && value.type === 'mcp'))
+      continue;
+    // A method can be attached to a second field, e.g. {url, path: 'POST /submit'}.
+    if (getOnly) {
+      const explicit =
+        typeof value === 'string' ? undefined : value.method?.toUpperCase();
+      if (explicit && explicit !== 'GET') continue;
+      if (targets.some((url) => url && /^(?!GET )[A-Z]+ /.test(url))) continue;
+    }
+    const url = target.replace(/^[A-Z]+ /, '');
+    if (url.startsWith('/')) {
+      if (!entry.x402ResourcesUrl || !URL.canParse(url, entry.x402ResourcesUrl))
+        continue;
+      resources.push(new URL(url, entry.x402ResourcesUrl).href);
+    } else {
+      resources.push(url);
+    }
+  }
+  return resources;
+}
+
 // JSON Schemas a discovery entry can carry: the Bazaar extension's
 // extensions.bazaar.schema, and inputSchema / outputSchema as in the manifest.
 // Returns [label, value] for each one that is present, whatever its type.

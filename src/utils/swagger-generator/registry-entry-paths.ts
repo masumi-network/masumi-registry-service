@@ -16,6 +16,7 @@ import {
   registryEntrySpecSchemaInput,
   registryEntrySpecSchemaOutput,
 } from '@/routes/api/registry-entry-spec';
+import { registerX402Paths } from './x402-paths';
 import {
   queryPaymentInformationInput,
   queryPaymentInformationSchemaOutput,
@@ -440,6 +441,7 @@ export function registerRegistryEntryPaths(
       },
     },
   });
+  registerX402Paths(registry, apiKeyAuthName);
   registry.registerPath({
     method: 'post',
     path: '/registry-diff/',
