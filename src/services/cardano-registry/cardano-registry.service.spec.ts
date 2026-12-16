@@ -1,5 +1,5 @@
 import { checkSpecEntry } from '@/services/health-check/spec-entry-check';
-import { $Enums, InboxAgentRegistrationStatus } from '@prisma/client';
+import { $Enums, InboxAgentRegistrationStatus, Prisma } from '@prisma/client';
 import { prisma } from '@/utils/db';
 import { getBlockfrostInstance } from '@/utils/blockfrost';
 import { healthCheckService } from '@/services/health-check';
@@ -12,11 +12,8 @@ import {
 import { INBOX_REGISTRY_METADATA_TYPE } from './inbox-agent-registration';
 
 jest.mock('@/services/health-check/spec-entry-check', () => ({
+  ...jest.requireActual('@/services/health-check/spec-entry-check'),
   checkSpecEntry: jest.fn(),
-  specCachePatch: (result: { spec?: unknown }) =>
-    result.spec === undefined
-      ? {}
-      : { spec: result.spec, specValidatedAt: new Date() },
 }));
 
 jest.mock('@/utils/db', () => {
@@ -243,6 +240,55 @@ describe('updateLatestCardanoRegistryEntries', () => {
     expect(prisma.registryEntry.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: $Enums.Status.Invalid }),
+      })
+    );
+  });
+
+  it('drops the cached spec when V1 metadata changes', async () => {
+    const asset = `${source.policyId}x402`;
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => [{ tx_hash: 'v1-x402', purpose: 'mint' }],
+      })
+      .mockResolvedValueOnce({ ok: true, json: async () => [] });
+    (getBlockfrostInstance as jest.Mock).mockReturnValue({
+      txsUtxos: jest.fn(async () => ({
+        inputs: [],
+        outputs: [{ amount: [{ unit: asset, quantity: '1' }] }],
+      })),
+      assetsById: jest.fn(async () => ({
+        onchain_metadata: {
+          name: 'V1 x402',
+          type: 'x402V1',
+          api_base_url: 'https://agent.example/x402',
+          x402_resources_url: 'https://agent.example/.well-known/x402',
+          author: { name: 'Author' },
+          tags: ['ai'],
+          image: 'https://agent.example/logo.png',
+          metadata_version: 1,
+          agentPricing: { pricingType: 'Free' },
+        },
+      })),
+    });
+    (healthCheckService.checkAndVerifyEndpoint as jest.Mock).mockResolvedValue({
+      returnedAgentIdentifier: null,
+      status: $Enums.Status.Online,
+    });
+    (prisma.registryEntry.upsert as jest.Mock).mockResolvedValue({
+      id: 'entry-x402',
+    });
+    await updateLatestCardanoRegistryEntries();
+    // The type or spec URL may differ now: the old snapshot must go.
+    const reset = {
+      spec: Prisma.DbNull,
+      specValidatedAt: null,
+      specFormat: null,
+    };
+    expect(prisma.registryEntry.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: expect.objectContaining(reset),
+        create: expect.objectContaining(reset),
       })
     );
   });

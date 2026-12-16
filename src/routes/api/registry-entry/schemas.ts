@@ -256,6 +256,15 @@ const registryEntrySchemaOutput = z
     apiBaseUrl: z.string().nullable(),
     openApiSpecUrl: z.string().nullable(),
     x402ResourcesUrl: z.string().nullable(),
+    specFormat: z
+      .enum($Enums.SpecFormat)
+      .nullable()
+      .describe(
+        'Format of the last valid spec: OpenApi, X402Manifest (Masumi x402 ' +
+          'resource manifest), X402Discovery (plain x402 discovery JSON such ' +
+          'as /.well-known/x402) or A2AAgentCard. Null for Standard entries ' +
+          'and before the first successful validation.'
+      ),
     authorName: z.string().nullable(),
     authorOrganization: z.string().nullable(),
     authorContactEmail: z.string().nullable(),
@@ -425,6 +434,7 @@ export type RegistryEntrySerializable = {
   apiBaseUrl: string | null;
   openApiSpecUrl: string | null;
   x402ResourcesUrl: string | null;
+  specFormat: $Enums.SpecFormat | null;
   authorName: string | null;
   authorOrganization: string | null;
   authorContactEmail: string | null;

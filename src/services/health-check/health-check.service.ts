@@ -203,6 +203,33 @@ function effectiveRecheckDate(
   );
 }
 
+// The metadata a probe checked. The probe result is written only while the
+// row still has it, so a registry sync that lands mid-probe wins.
+function probedMetadata(entry: {
+  type: $Enums.RegistryEntryType;
+  apiBaseUrl: string | null;
+  openApiSpecUrl: string | null;
+  x402ResourcesUrl: string | null;
+  A2A: { agentCardUrl: string; protocolVersions: string[] } | null;
+}): Prisma.RegistryEntryWhereInput {
+  return {
+    type: entry.type,
+    apiBaseUrl: entry.apiBaseUrl,
+    openApiSpecUrl: entry.openApiSpecUrl,
+    x402ResourcesUrl: entry.x402ResourcesUrl,
+    A2A:
+      entry.A2A == null
+        ? { is: null }
+        : {
+            is: {
+              agentCardUrl: entry.A2A.agentCardUrl,
+              // The card check compares the card with these versions.
+              protocolVersions: { equals: entry.A2A.protocolVersions },
+            },
+          },
+  };
+}
+
 async function checkVerifyAndUpdateRegistryEntries({
   registryEntries,
   minHealthCheckDate,
@@ -315,6 +342,7 @@ async function checkVerifyAndUpdateRegistryEntries({
           status: check.status,
           assetIdentifier: entry.assetIdentifier,
           spec: check.spec,
+          specFormat: check.specFormat,
         };
       }
       if (entry.apiBaseUrl != null && lookupMap.has(entry.apiBaseUrl)) {
@@ -376,7 +404,9 @@ async function checkVerifyAndUpdateRegistryEntries({
       prisma,
       { id: entry.id },
       $Enums.Status.Offline,
-      checkedAt
+      checkedAt,
+      {},
+      probedMetadata(entry)
     );
     if (result === 'applied') {
       recorded.push({ id: entry.id, status: $Enums.Status.Offline });
@@ -398,7 +428,8 @@ async function checkVerifyAndUpdateRegistryEntries({
         { id: s.id },
         s.status,
         checkedAt,
-        specCachePatch(s) // caches a just-validated spec snapshot
+        specCachePatch(s), // caches a just-validated spec snapshot
+        probedMetadata(entriesById.get(s.id)!)
       );
       if (result === 'applied') recorded.push({ id: s.id, status: s.status });
       // Return the stored row either way: when this write was skipped it holds

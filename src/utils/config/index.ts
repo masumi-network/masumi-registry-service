@@ -44,6 +44,36 @@ function readNumberEnv(
   return value;
 }
 
+// Reads an optional http(s) base URL env var. Unset or blank means "use the
+// provider default". The value is never echoed in errors because a provider
+// may embed a key in the host or path.
+function readBaseUrlEnv(name: string): string | undefined {
+  const trimmed = process.env[name]?.trim() ?? '';
+  if (trimmed === '') return undefined;
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    throw new Error(`Invalid ${name} ENV variable: expected an http(s) URL`);
+  }
+  if (
+    (url.protocol !== 'https:' &&
+      !(
+        url.protocol === 'http:' &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+      )) ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.search !== '' ||
+    url.hash !== ''
+  ) {
+    throw new Error(
+      `Invalid ${name} ENV variable: expected an http(s) URL without credentials, query or fragment`
+    );
+  }
+  return url.toString().replace(/\/+$/, '');
+}
+
 const updateCardanoRegistryInterval = readNumberEnv(
   'UPDATE_CARDANO_REGISTRY_INTERVAL',
   50,
@@ -100,7 +130,66 @@ const corsAllowedOrigins = parseCorsAllowedOrigins(
   process.env.CORS_ALLOWED_ORIGINS
 );
 
+// Full Blockfrost-compatible API roots (including the version path, e.g.
+// https://preprod.insight.iagon.com/api/v0). Unset keeps the Blockfrost SDK
+// default for that network.
+const blockfrostBaseUrls = {
+  preprod: readBaseUrlEnv('BLOCKFROST_BASE_URL_PREPROD'),
+  mainnet: readBaseUrlEnv('BLOCKFROST_BASE_URL_MAINNET'),
+};
+
+// Chain data provider per network. Blockfrost (or a Blockfrost-compatible
+// API) stays the default; Koios is opt-in and needs no database change.
+type CardanoProvider = 'blockfrost' | 'koios';
+
+function readProviderEnv(name: string): CardanoProvider {
+  const trimmed = process.env[name]?.trim().toLowerCase() ?? '';
+  if (trimmed === '') return 'blockfrost';
+  if (trimmed === 'blockfrost' || trimmed === 'koios') return trimmed;
+  throw new Error(
+    `Invalid ${name} ENV variable: expected "blockfrost" or "koios"`
+  );
+}
+
+// Optional secret, sent as a bearer token. Never echoed, to keep it out of
+// startup errors and logs.
+function readSecretEnv(name: string): string | undefined {
+  const trimmed = process.env[name]?.trim() ?? '';
+  if (trimmed === '') return undefined;
+  if (!/^[\x21-\x7e]+$/.test(trimmed)) {
+    throw new Error(
+      `Invalid ${name} ENV variable: expected a token without whitespace or control characters`
+    );
+  }
+  return trimmed;
+}
+
+const cardanoProviders = {
+  preprod: readProviderEnv('CARDANO_PROVIDER_PREPROD'),
+  mainnet: readProviderEnv('CARDANO_PROVIDER_MAINNET'),
+};
+
+// Koios API roots including the version path. The defaults are the public
+// community endpoints (https://api.koios.rest, https://preprod.koios.rest).
+const koios = {
+  baseUrls: {
+    preprod:
+      readBaseUrlEnv('KOIOS_BASE_URL_PREPROD') ??
+      'https://preprod.koios.rest/api/v1',
+    mainnet:
+      readBaseUrlEnv('KOIOS_BASE_URL_MAINNET') ??
+      'https://api.koios.rest/api/v1',
+  },
+  apiKeys: {
+    preprod: readSecretEnv('KOIOS_API_KEY_PREPROD'),
+    mainnet: readSecretEnv('KOIOS_API_KEY_MAINNET'),
+  },
+};
+
 export const CONFIG = {
+  BLOCKFROST_BASE_URLS: blockfrostBaseUrls,
+  CARDANO_PROVIDERS: cardanoProviders,
+  KOIOS: koios,
   PORT: process.env.PORT ?? '3000',
   DATABASE_URL: process.env.DATABASE_URL,
   CORS_ALLOWED_ORIGINS: corsAllowedOrigins,

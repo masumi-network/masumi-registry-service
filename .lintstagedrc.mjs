@@ -1,4 +1,5 @@
 export default {
+  'prisma/schema.prisma': 'prisma format --schema',
   // Backend: lint and format only the staged paths lint-staged appends, so
   // unstaged work elsewhere in src/ is never rewritten.
   '{src,prisma}/**/*.{js,ts}': [

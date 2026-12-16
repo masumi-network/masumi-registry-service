@@ -412,6 +412,7 @@ export function registerRegistryEntryPaths(
                     type: RegistryEntryType.OpenApi,
                     status: Status.Online,
                     specValidatedAt: new Date(120000),
+                    specFormat: 'OpenApi',
                     spec: {
                       openapi: '3.1.0',
                       info: { title: 'Example API', version: '1.0.0' },
