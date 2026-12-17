@@ -197,6 +197,48 @@ function discoveryEntries(doc: unknown): unknown[] | null {
   return null;
 }
 
+// Read the declared URLs from the original cached document. A URL schema
+// normalizes tabs and newlines, so its transformed output is not the stored URL.
+export function x402Resources(
+  entry: {
+    spec: unknown;
+    x402ResourcesUrl: string | null;
+  },
+  getOnly = false
+): string[] | null {
+  const list = discoveryEntries(entry.spec);
+  if (!list) return null;
+  const resources: string[] = [];
+  for (const item of list) {
+    const parsed = discoveryEntrySchema.safeParse(item);
+    if (!parsed.success) continue;
+    const value = parsed.data;
+    const targets =
+      typeof value === 'string'
+        ? [value]
+        : [value.resource, value.url, value.path];
+    const target = targets.find((url) => url != null);
+    if (!target || (typeof value !== 'string' && value.type === 'mcp'))
+      continue;
+    // A method can be attached to a second field, e.g. {url, path: 'POST /submit'}.
+    if (getOnly) {
+      const explicit =
+        typeof value === 'string' ? undefined : value.method?.toUpperCase();
+      if (explicit && explicit !== 'GET') continue;
+      if (targets.some((url) => url && /^(?!GET )[A-Z]+ /.test(url))) continue;
+    }
+    const url = target.replace(/^[A-Z]+ /, '');
+    if (url.startsWith('/')) {
+      if (!entry.x402ResourcesUrl || !URL.canParse(url, entry.x402ResourcesUrl))
+        continue;
+      resources.push(new URL(url, entry.x402ResourcesUrl).href);
+    } else {
+      resources.push(url);
+    }
+  }
+  return resources;
+}
+
 // JSON Schemas a discovery entry can carry: the Bazaar extension's
 // extensions.bazaar.schema, and inputSchema / outputSchema as in the manifest.
 // Returns [label, value] for each one that is present, whatever its type.
@@ -341,13 +383,48 @@ async function fetchSpecBody(url: string): Promise<FetchResult> {
   }
 }
 
-function parseJsonOrYaml(body: string): unknown {
+interface ParseOptions {
+  /** false: the body must be JSON (an untrusted body is never YAML-parsed). */
+  allowYaml?: boolean;
+  /** Aliases the YAML parser may resolve; the library default is 100. */
+  maxAliasCount?: number;
+}
+
+function parseJsonOrYaml(
+  body: string,
+  { allowYaml = true, maxAliasCount }: ParseOptions
+): unknown {
   try {
     return JSON.parse(body);
-  } catch {
+  } catch (error) {
+    if (!allowYaml) throw error;
     // OpenAPI documents are commonly YAML; fall back before giving up.
-    return parseYaml(body);
+    return parseYaml(body, { maxAliasCount });
   }
+}
+
+/** Structurally validate an OpenAPI 3.0/3.1 document body (JSON or YAML). */
+export function parseOpenApiDocument(
+  body: string,
+  options: ParseOptions = {}
+): SpecValidationOutcome {
+  let parsed: unknown;
+  try {
+    parsed = parseJsonOrYaml(body, options);
+  } catch (error) {
+    return {
+      outcome: 'invalid',
+      reason: `${options.allowYaml === false ? 'not JSON' : 'not JSON or YAML'}: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+  const result = openApiDocumentSchema.safeParse(parsed);
+  if (!result.success) {
+    return {
+      outcome: 'invalid',
+      reason: `not a valid OpenAPI document: ${result.error.issues[0]?.message ?? 'unknown'}`,
+    };
+  }
+  return { outcome: 'valid', spec: parsed, format: $Enums.SpecFormat.OpenApi };
 }
 
 /** Fetch + structurally validate an OpenAPI 3.0/3.1 document (JSON or YAML). */
@@ -361,23 +438,7 @@ export async function validateOpenApiSpec(
       reason: fetched.reason,
     };
   }
-  let parsed: unknown;
-  try {
-    parsed = parseJsonOrYaml(fetched.body);
-  } catch (error) {
-    return {
-      outcome: 'invalid',
-      reason: `not JSON or YAML: ${error instanceof Error ? error.message : String(error)}`,
-    };
-  }
-  const result = openApiDocumentSchema.safeParse(parsed);
-  if (!result.success) {
-    return {
-      outcome: 'invalid',
-      reason: `not a valid OpenAPI document: ${result.error.issues[0]?.message ?? 'unknown'}`,
-    };
-  }
-  return { outcome: 'valid', spec: parsed, format: $Enums.SpecFormat.OpenApi };
+  return parseOpenApiDocument(fetched.body);
 }
 
 /**
@@ -406,6 +467,10 @@ export async function validateX402Manifest(
       reason: `manifest is not JSON: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
+  return checkX402Manifest(parsed);
+}
+
+export function checkX402Manifest(parsed: unknown): SpecValidationOutcome {
   if (hasDiscoveryMarkers(parsed)) {
     const discoveryError = validateX402Discovery(parsed);
     return discoveryError == null

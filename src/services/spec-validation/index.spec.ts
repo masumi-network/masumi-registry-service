@@ -1,6 +1,8 @@
 import { fetchAgentCardBody } from '@/utils/a2a/fetch-agent-card';
 import { lookup } from 'node:dns/promises';
 import {
+  checkX402Manifest,
+  parseOpenApiDocument,
   validateAgentCard,
   validateOpenApiSpec,
   validateSpecUrl,
@@ -140,6 +142,49 @@ describe('spec-validation', () => {
         'https://agent.example/openapi.yaml'
       );
       expect(result.outcome).toBe('valid');
+    });
+  });
+
+  describe('parseOpenApiDocument', () => {
+    const doc = {
+      openapi: '3.1.0',
+      info: { title: 'T', version: '1' },
+      paths: {},
+    };
+
+    it('accepts a JSON document', () => {
+      expect(parseOpenApiDocument(JSON.stringify(doc))).toEqual({
+        outcome: 'valid',
+        spec: doc,
+        format: 'OpenApi',
+      });
+    });
+
+    it('accepts a YAML document', () => {
+      const yaml =
+        'openapi: 3.0.3\ninfo:\n  title: T\n  version: "1"\npaths: {}\n';
+      expect(parseOpenApiDocument(yaml)).toMatchObject({ outcome: 'valid' });
+    });
+
+    it('rejects text that is neither JSON nor YAML as invalid', () => {
+      expect(parseOpenApiDocument('{ not: [valid')).toMatchObject({
+        outcome: 'invalid',
+      });
+    });
+
+    it('rejects an HTML page as invalid, never unreachable', () => {
+      expect(
+        parseOpenApiDocument('<!doctype html><html></html>')
+      ).toMatchObject({
+        outcome: 'invalid',
+      });
+    });
+
+    it('rejects a JSON document that is not OpenAPI', () => {
+      expect(parseOpenApiDocument('{"hello":"world"}')).toMatchObject({
+        outcome: 'invalid',
+        reason: expect.stringContaining('not a valid OpenAPI document'),
+      });
     });
   });
 
@@ -778,6 +823,37 @@ describe('spec-validation', () => {
       );
       // An x402 validator would have rejected this body (no `resources`).
       expect(result.outcome).toBe('valid');
+    });
+  });
+});
+
+describe('checkX402Manifest', () => {
+  const manifestWith = (inputSchema: unknown) => ({
+    x402Version: 2,
+    resources: [{ resource: 'https://a.example/x', inputSchema }],
+  });
+
+  it('reports a schema in an unknown dialect as invalid instead of throwing', () => {
+    expect(
+      checkX402Manifest(
+        manifestWith({
+          $schema: 'https://json-schema.org/draft/2019-09/schema',
+        })
+      )
+    ).toMatchObject({ outcome: 'invalid' });
+    expect(checkX402Manifest(manifestWith({ $schema: 5 }))).toMatchObject({
+      outcome: 'invalid',
+    });
+  });
+
+  it('reports a pathologically deep schema as invalid instead of throwing', () => {
+    let deep: Record<string, unknown> = { type: 'string' };
+    for (let level = 0; level < 5000; level += 1) {
+      deep = { type: 'array', items: deep };
+    }
+
+    expect(checkX402Manifest(manifestWith(deep))).toMatchObject({
+      outcome: 'invalid',
     });
   });
 });
